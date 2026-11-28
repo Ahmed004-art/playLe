@@ -1,4 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import {
   GAME_MODULES,
   type GameModule,
@@ -30,5 +31,19 @@ export class GameRegistry {
 
   has(gameId: string): boolean {
     return this.modules.has(gameId);
+  }
+
+  /**
+   * The stored state as `viewerUserId` (or, with `null`, the match room) may
+   * see it. Unchanged for games without hidden information.
+   */
+  viewState(
+    gameId: string,
+    state: Prisma.JsonValue,
+    viewerUserId: string | null,
+  ): unknown {
+    const module = this.get(gameId);
+    if (!module.viewStateFor) return state;
+    return module.viewStateFor(module.deserializeState(state), viewerUserId);
   }
 }

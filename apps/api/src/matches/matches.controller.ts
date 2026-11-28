@@ -69,7 +69,11 @@ export class MatchesController {
     const page = await this.matchesService.list(user.id, query);
     return {
       items: page.items.map((m) =>
-        toMatchResponse(m, this.capabilitiesFor(m.gameId)),
+        toMatchResponse(
+          m,
+          this.capabilitiesFor(m.gameId),
+          this.gameRegistry.viewState(m.gameId, m.state, user.id),
+        ),
       ),
       nextCursor: page.nextCursor,
     };
@@ -87,7 +91,11 @@ export class MatchesController {
     @Param('id') id: string,
   ): Promise<MatchResponseDto> {
     const match = await this.matchesService.findByIdForUser(user.id, id);
-    return toMatchResponse(match, this.capabilitiesFor(match.gameId));
+    return toMatchResponse(
+      match,
+      this.capabilitiesFor(match.gameId),
+      this.gameRegistry.viewState(match.gameId, match.state, user.id),
+    );
   }
 
   @Post(':id/commands')

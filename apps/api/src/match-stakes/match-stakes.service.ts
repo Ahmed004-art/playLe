@@ -1,3 +1,4 @@
+import { GameRegistry } from '../games/game-registry.service.js';
 import {
   Injectable,
   NotFoundException,
@@ -35,6 +36,7 @@ export class MatchStakesService {
     private readonly emitter: RealtimeEmitterService,
     private readonly configService: ConfigService<AppConfiguration, true>,
     private readonly eligibilityService: EligibilityService,
+    private readonly gameRegistry: GameRegistry,
   ) {}
 
   /**
@@ -299,7 +301,12 @@ export class MatchStakesService {
       this.emitter.emitToMatch(matchId, 'match:state', {
         matchId,
         stateVersion: activatedMatch.stateVersion,
-        state: activatedMatch.state,
+        // The room's view: never a player's hidden choice (ADR-027).
+        state: this.gameRegistry.viewState(
+          activatedMatch.gameId,
+          activatedMatch.state,
+          null,
+        ),
         status: activatedMatch.status,
       });
     }

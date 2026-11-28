@@ -550,7 +550,8 @@ export class MatchesService {
       this.emitter.emitToMatch(matchId, 'match:state', {
         matchId,
         stateVersion: match.stateVersion,
-        state: match.state,
+        // The room's view: never a player's hidden choice (ADR-027).
+        state: this.gameRegistry.viewState(match.gameId, match.state, null),
         status: match.status,
         turnDeadlineAt: match.turnDeadlineAt,
         pendingDrawOfferByUserId: match.pendingDrawOfferByUserId,

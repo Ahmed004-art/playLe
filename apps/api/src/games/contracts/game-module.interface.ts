@@ -66,6 +66,14 @@ export interface GameModule<TState = unknown, TMove = unknown> {
 
   serializeState(state: TState): Prisma.JsonValue;
   deserializeState(json: Prisma.JsonValue): TState;
+
+  /**
+   * Hidden information (ADR-027): what `viewerUserId` may see of the state -
+   * `null` is the whole match room (realtime pushes). Every player-facing
+   * response and push goes through it; admin views keep the full state. A
+   * game with no hidden information omits it and the state is shown as is.
+   */
+  viewStateFor?(state: TState, viewerUserId: string | null): unknown;
 }
 
 /** DI token for the multi-provider array of registered `GameModule`s. */

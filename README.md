@@ -331,6 +331,10 @@ this repository.
   exists, and the `deepmerge-ts` fix needs the Prisma 7 major); and the
   Phase 8, 9, 10 and 11 reports are written from Git/CI evidence. See
   [`PHASE_11_REPORT.md`](docs/development/PHASE_11_REPORT.md).
+- **Penalty Shootout** (game milestone after Phase 13): the fourth game and
+  the first with hidden information (the goalkeeper's choice), through a new
+  optional per-player state view. Seeded **disabled**. See
+  [ADR-027](docs/decisions/ADR-027-penalty-shootout-game-module.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".
