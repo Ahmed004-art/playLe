@@ -12,6 +12,7 @@ import { AdminAuditService } from '../audit/admin-audit.service.js';
 import { GameRegistry } from '../games/game-registry.service.js';
 import { MatchmakingService } from '../matchmaking/matchmaking.service.js';
 import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js';
+import { PresenceService } from '../realtime/presence.service.js';
 import type { CursorPage } from '../common/dto/pagination.dto.js';
 import type {
   AdminAuditLogEntryDto,
@@ -55,6 +56,7 @@ export class AdminModerationService {
     private readonly gameRegistry: GameRegistry,
     private readonly matchmaking: MatchmakingService,
     private readonly emitter: RealtimeEmitterService,
+    private readonly presence: PresenceService,
   ) {}
 
   // ---- users ---------------------------------------------------------------
@@ -233,6 +235,9 @@ export class AdminModerationService {
         `Could not remove suspended user ${userId} from matchmaking: ${String(error)}`,
       );
     });
+    // No longer shown as online to friends (their open socket's heartbeats
+    // are refused from now on - see RealtimeGateway).
+    await this.presence.clear(userId).catch(() => {});
     for (const c of cancelledChallenges) {
       for (const participant of [c.challengerId, c.opponentId]) {
         this.emitter.emitToUser(participant, 'challenge:resolved', {

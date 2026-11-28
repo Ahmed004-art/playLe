@@ -132,6 +132,12 @@ export class RealtimeGateway
       client.emit('match:error', { message: 'Not authenticated' });
       return;
     }
+    // A socket is authenticated once, when it connects. Re-check the account
+    // so a player suspended since then can no longer act over it (ADR-032).
+    if (!(await this.isActive(userId))) {
+      client.emit('match:error', { message: 'Account is not active' });
+      return;
+    }
 
     const membership = await this.prisma.matchPlayer.findUnique({
       where: { matchId_userId: { matchId: data.matchId, userId } },
@@ -154,7 +160,14 @@ export class RealtimeGateway
   ): Promise<void> {
     const userId = getAuthenticatedUserId(client);
     if (!userId) return;
+    // A suspended player's open socket must not keep them shown as online.
+    if (!(await this.isActive(userId))) return;
     await this.presenceService.touch(userId).catch(() => {});
+  }
+
+  private async isActive(userId: string): Promise<boolean> {
+    const user = await this.usersService.findById(userId);
+    return user?.status === 'ACTIVE';
   }
 
   private async resumeDisconnectedMatches(userId: string): Promise<void> {

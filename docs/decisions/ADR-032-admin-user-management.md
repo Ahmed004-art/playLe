@@ -40,8 +40,17 @@ with 403 (and the conditional update also requires `role = USER`).
   request);
 - cancels the user's PENDING challenges (no money is held at that stage).
 
-After commit, best-effort: removes the user from the matchmaking queue and
-notifies the other side of each cancelled challenge.
+After commit, best-effort: removes the user from the matchmaking queue,
+clears their online presence, and notifies the other side of each cancelled
+challenge.
+
+**Open realtime sockets.** A socket is authenticated when it connects, and a
+new connection by a suspended user is refused. A socket already open at
+suspension is not force-closed - closing it would trigger the existing
+disconnect-forfeit rule and change how their open matches end - but the
+gateway now re-checks the account on every message, so `match:join` is
+refused and presence heartbeats are ignored. That socket can still receive
+pushes about the player's own matches until it disconnects (read-only).
 
 **What it never does**: change a wallet balance, write a ledger entry, touch a
 stake, settlement or deposit/withdrawal, or alter any finished match. Tests
@@ -84,8 +93,9 @@ Two additive migrations: one adds the four enum values (`ALTER TYPE ... ADD
 VALUE`), one adds the two nullable columns and the indexes. No existing row is
 rewritten.
 
-## Open decisions (owner)
-1. **A suspended player's matches in play.** Suspension does not end them and
+## Owner decisions
+1. **A suspended player's matches in play** (owner decision: continue under
+   the existing rules, no voids or refunds). Suspension does not end them and
    no new settlement or refund behaviour was added. Under the existing rules a
    suspended player cannot move, so an ACTIVE match ends when their turn clock
    runs out (a loss by `TURN_TIMEOUT`, settled normally - in a 3-4 player Ludo
@@ -93,8 +103,10 @@ rewritten.
    (`WAITING_TIMEOUT`) with the usual refunds. The admin user page warns about
    open matches before suspending. Alternatives (e.g. voiding the match and
    refunding everyone) would be new settlement behaviour and need a decision.
-2. **Suspending admins.** Not possible from the dashboard, because the role
-   model has no super-admin. If wanted, it needs a role hierarchy decision.
+2. **Suspending admins** (owner decision: no senior-admin role; admin accounts
+   stay protected). Not possible from the dashboard.
+3. **Reasons** (owner decision): mandatory, 10-500 characters, for suspension,
+   reinstatement and game enable/disable alike.
 
 ## Consequences
 - A player still waiting alone in the queue of a game that is then disabled
