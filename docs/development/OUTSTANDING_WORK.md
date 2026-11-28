@@ -808,3 +808,9 @@ device. **Owner**: project owner.
 (`UPDATE "games" SET "enabled" = true WHERE "id" = 'ice_hockey'`), and any
 real-money use, is the owner's decision. Not verified on a physical device.
 **Owner**: project owner.
+
+### 36. Find the Marble launch is not authorized - owner decision
+**Status**: Implemented and seeded disabled (ADR-029). Enabling it
+(`UPDATE "games" SET "enabled" = true WHERE "id" = 'find_the_marble'`), and
+any real-money use, is the owner's decision. Not verified on a physical
+device. **Owner**: project owner.

@@ -25,6 +25,7 @@ import 'package:playle_mobile/features/games/game_lobby_screen.dart';
 import 'package:playle_mobile/features/games/games_catalog_screen.dart';
 import 'package:playle_mobile/features/games/match_screen.dart';
 import 'package:playle_mobile/features/games/stake_confirm_screen.dart';
+import 'package:playle_mobile/features/find_the_marble/marble_screen.dart';
 import 'package:playle_mobile/features/ice_hockey/ice_hockey_screen.dart';
 import 'package:playle_mobile/features/penalty_shootout/penalty_screen.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_board.dart';
@@ -72,6 +73,13 @@ const _games = [
     id: 'ice_hockey',
     displayName: 'Ice Hockey',
     description: 'Three periods of attack and defence.',
+    minPlayers: 2,
+    maxPlayers: 2,
+  ),
+  GameInfo(
+    id: 'find_the_marble',
+    displayName: 'Find the Marble',
+    description: 'Hide it under a cup, find theirs.',
     minPlayers: 2,
     maxPlayers: 2,
   ),
@@ -123,6 +131,18 @@ Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
     'defenderHasChosen': false,
     'period': 1,
     'inOvertime': false,
+    'winnerUserId': null,
+    'isDraw': false,
+  },
+  'find_the_marble' => {
+    'playerOrder': ['user-1', 'user-2'],
+    'rounds': const [],
+    'points': [0, 0],
+    'seekerUserId': 'user-1',
+    'hiderUserId': 'user-2',
+    'hiderHasChosen': false,
+    'roundNumber': 1,
+    'inSuddenDeath': false,
     'winnerUserId': null,
     'isDraw': false,
   },
@@ -270,7 +290,8 @@ void main() {
           'checkers' => CheckersScreen,
           'dice' => DiceScreen,
           'penalty_shootout' => PenaltyShootoutScreen,
-          _ => IceHockeyScreen,
+          'ice_hockey' => IceHockeyScreen,
+          _ => FindTheMarbleScreen,
         };
         expect(find.byType(expected), findsOneWidget);
         expect(tester.takeException(), isNull);

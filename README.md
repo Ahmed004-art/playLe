@@ -340,6 +340,11 @@ this repository.
   three periods of four attacks, then overtime pairs. The goalie's position is
   hidden through the same per-player state view. Seeded **disabled**. See
   [ADR-028](docs/decisions/ADR-028-ice-hockey-game-module.md).
+- **Find the Marble** (game milestone after Ice Hockey): the sixth game, a
+  shell game - three cups, one guess per round, six seeking rounds each, then
+  up to five sudden-death pairs. The hidden cup is withheld through the same
+  per-player state view. Seeded **disabled**. See
+  [ADR-029](docs/decisions/ADR-029-find-the-marble-game-module.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

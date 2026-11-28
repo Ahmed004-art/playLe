@@ -1,7 +1,7 @@
 /**
  * Scoring shared by games in which two players take alternating attempts
- * (`playerOrder[0]` first): Penalty Shootout (ADR-027) and Ice Hockey
- * (ADR-028).
+ * (`playerOrder[0]` first): Penalty Shootout (ADR-027), Ice Hockey (ADR-028)
+ * and Find the Marble (ADR-029).
  *
  * - Regulation: `regulationEach` attempts per player. The match ends as soon
  *   as one side cannot be caught with the attempts the other has left.
