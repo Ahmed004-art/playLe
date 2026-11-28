@@ -192,6 +192,18 @@ changes to this surface.
 | `GET /api/v1/matches/:id` | A single match, including players (each with `username`, `displayName` and `avatarKey` since Phase 14.1 - `null` for a player hidden from the viewer by a block, as in `GET /users/summaries`), state, result, `turnDeadlineAt` (Phase 9, display-only), `pendingDrawOfferByUserId` (Phase 9), and `supportsResignation`/`supportsDraws` capability flags (Phase 9). `404` (not `403`) for a non-participant. `state` is opaque and game-specific — for Checkers, see `CheckersState` in `apps/api/src/games/checkers/checkers.types.ts`. |
 | `POST /api/v1/matches/:id/commands` | `{ commandId, type?, payload }` — `commandId` is a client-generated UUID, the idempotency key; a retried submission with the same id returns the original result rather than reapplying the command. `type` defaults to `"MOVE"`; Phase 9 adds `"RESIGN"`, `"DRAW_OFFER"`, `"DRAW_ACCEPT"`, `"DRAW_REJECT"` (empty `payload`), all processed inside the same row-locked transaction as a move — see ADR-024. Tic-Tac-Toe's move `payload` is `{ cell }`; Checkers' is `{ from: {row, col}, to: {row, col} }` — one command per diagonal step or jump, several per turn during a multi-jump (see ADR-022). |
 
+### Admin user, game and audit endpoints (Phase 14.2 - ADR-032; require `role: 'ADMIN'`)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/v1/admin/users` | `?q=&status=&role=&cursor=&limit=`. `q` (2-100 chars) matches part of a username, display name, email or phone, or an exact id. |
+| `GET /api/v1/admin/users/:id` | Profile, read-only wallet balances, matches played, open matches, `canSuspend`/`protectedReason`, the suspension in force and moderation history. |
+| `POST /api/v1/admin/users/:id/suspend` | `{ reason }` (10-500 chars). Only an ACTIVE player; never your own account, an admin or the system account (403). Revokes sessions, cancels pending challenges, removes from matchmaking. Never touches balances, financial records or finished results. 409 if not active. |
+| `POST /api/v1/admin/users/:id/reinstate` | `{ reason }`. SUSPENDED -> ACTIVE. 409 if not suspended. |
+| `GET /api/v1/admin/games` | Every game with `enabled`, `implemented` and open-match count. |
+| `POST /api/v1/admin/games/:id/enable` \| `/disable` | `{ reason }`. Flips `Game.enabled`; an unimplemented game cannot be enabled (400). Matches in play are unaffected. |
+| `GET /api/v1/admin/audit-logs` | `?action=&adminId=&targetType=USER\|GAME&targetId=&from=&to=&cursor=&limit=`, newest first. |
+
 ### Admin match endpoints (require `role: 'ADMIN'`)
 
 | Endpoint | Notes |

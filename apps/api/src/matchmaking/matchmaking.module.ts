@@ -19,5 +19,7 @@ import { MatchStakesModule } from '../match-stakes/match-stakes.module.js';
   ],
   controllers: [MatchmakingController],
   providers: [MatchmakingService],
+  // Admin suspension takes a player out of the queue (ADR-032).
+  exports: [MatchmakingService],
 })
 export class MatchmakingModule {}

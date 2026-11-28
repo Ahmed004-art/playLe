@@ -175,6 +175,23 @@ export class MatchesService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
     }
 
+    // Phase 14.2 (ADR-032): an admin can disable a game or suspend a player at
+    // any time. Re-check both here, inside the locked transaction, so neither
+    // a queued player nor a pending challenge can start a match afterwards.
+    // The `game` passed in may have been read before the lock.
+    const current = await tx.game.findUnique({ where: { id: game.id } });
+    if (!current?.enabled) {
+      throw new ConflictException('This game is not available right now');
+    }
+    const inactive = await tx.user.count({
+      where: { id: { in: playerUserIds }, status: { not: 'ACTIVE' } },
+    });
+    if (inactive > 0) {
+      throw new ConflictException(
+        'One of these players is not able to play right now',
+      );
+    }
+
     const conflict = await tx.matchPlayer.findFirst({
       where: {
         userId: { in: playerUserIds },

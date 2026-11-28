@@ -168,7 +168,14 @@ export class MatchmakingService {
             match: { status: { in: ['WAITING', 'READY', 'ACTIVE'] } },
           },
         });
-        if (!conflict) stillFree.push(candidateUserId);
+        const account = await this.prisma.user.findUnique({
+          where: { id: candidateUserId },
+          select: { status: true },
+        });
+        // A suspended player is never put back in the queue (ADR-032).
+        if (!conflict && account?.status === 'ACTIVE') {
+          stillFree.push(candidateUserId);
+        }
       }
       if (stillFree.length > 0) {
         await redis.lpush(queueKey, ...[...stillFree].reverse());

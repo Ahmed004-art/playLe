@@ -39,6 +39,15 @@ function DashboardContent() {
         <p style={{ marginTop: 8 }}>
           <Link href="/responsible-gaming">Responsible Gaming →</Link>
         </p>
+        <p style={{ marginTop: 8 }}>
+          <Link href="/users">Users →</Link>
+        </p>
+        <p style={{ marginTop: 8 }}>
+          <Link href="/games">Games →</Link>
+        </p>
+        <p style={{ marginTop: 8 }}>
+          <Link href="/audit-log">Audit log →</Link>
+        </p>
       </div>
       <div className="card">
         <h2>API Connectivity</h2>

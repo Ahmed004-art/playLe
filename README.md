@@ -356,6 +356,11 @@ this repository.
   rules respected) so match screens, Ludo and history show names; each game
   has its own catalog icon. See
   [ADR-031](docs/decisions/ADR-031-player-identity.md).
+- **Phase 14.2 - Admin user management and moderation base**: admins search
+  and inspect users, suspend and reinstate them with a recorded reason (never
+  touching money or results), enable or disable games, and browse a filterable
+  audit log; match creation now refuses a disabled game or a non-active
+  player. See [ADR-032](docs/decisions/ADR-032-admin-user-management.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

@@ -823,3 +823,11 @@ Known limitation: a player eliminated from a 3-4 player match stays in it
 until it ends, so cannot start another match meanwhile. Multi-player direct
 challenges are not built (3-4 player matches come from matchmaking).
 **Owner**: project owner.
+
+### 38. A suspended player's matches in play - decided
+**Status**: Closed by owner decision (ADR-032, "Owner decisions"). Suspension
+does not end a match in play and adds no settlement or refund behaviour: an
+ACTIVE match ends under the existing rules (normally a turn-timeout loss,
+settled as usual; elimination in 3-4 player Ludo), and a staked match WAITING
+for stakes expires with the usual refunds. No senior-admin role: admin
+accounts cannot be suspended from the dashboard. **Owner**: project owner.

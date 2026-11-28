@@ -202,6 +202,28 @@ describe('Realtime gateway (e2e)', () => {
     expect(joined.matchId).toBe(matchId);
   }, 15000);
 
+  it('refuses match:join over a socket opened before its player was suspended (ADR-032)', async () => {
+    const { matchId, x } = await createActiveMatch('wssusp');
+    const socket = connectSocket(x.accessToken);
+    await waitForEvent(socket, 'connected');
+
+    await prisma.user.update({
+      where: { id: x.userId },
+      data: { status: 'SUSPENDED' },
+    });
+
+    socket.emit('match:join', { matchId });
+    const error = await waitForEvent<{ message: string }>(
+      socket,
+      'match:error',
+    );
+    expect(error.message).toBe('Account is not active');
+    // And a fresh connection is refused outright.
+    const again = connectSocket(x.accessToken);
+    await waitForRejection(again);
+    expect(again.connected).toBe(false);
+  }, 15000);
+
   it('pushes match:state to the other player when a move is submitted over REST', async () => {
     const { matchId, x, o } = await createActiveMatch('wspush');
 
