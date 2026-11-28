@@ -29,7 +29,11 @@ class MatchmakingController extends ChangeNotifier {
   String? _gameId;
   void Function()? _unsubscribeMatchFound;
 
-  Future<void> join(String gameId, {MatchStakeRequest? stake}) async {
+  Future<void> join(
+    String gameId, {
+    MatchStakeRequest? stake,
+    int? playerCount,
+  }) async {
     _gameId = gameId;
     _setState(const MatchmakingSearching());
 
@@ -44,7 +48,11 @@ class MatchmakingController extends ChangeNotifier {
         }
       });
 
-      final result = await _repository.join(gameId, stake: stake);
+      final result = await _repository.join(
+        gameId,
+        stake: stake,
+        playerCount: playerCount,
+      );
       if (result.status == 'MATCHED' && result.matchId != null) {
         _setState(MatchmakingMatched(result.matchId!));
       }

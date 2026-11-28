@@ -1,6 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsOptional, IsString, ValidateNested } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { StakeRequestDto } from '../../match-stakes/dto/stake-request.dto.js';
 
 export class MatchmakingGameDto {
@@ -19,6 +26,21 @@ export class MatchmakingGameDto {
   @ValidateNested()
   @Type(() => StakeRequestDto)
   stake?: StakeRequestDto;
+
+  @ApiProperty({
+    required: false,
+    minimum: 2,
+    maximum: 4,
+    description:
+      'How many players the match should have, for a game that supports ' +
+      'more than one count (ADR-030). Defaults to the game minimum. ' +
+      'Only players who asked for the same count are matched together.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(4)
+  playerCount?: number;
 }
 
 export class MatchmakingJoinResponseDto {

@@ -10,6 +10,8 @@ import { CryptoDiceRng, DICE_RNG } from './dice/dice-rng.js';
 import { PenaltyShootoutModule } from './penalty-shootout/penalty-shootout.module-impl.js';
 import { IceHockeyModule } from './ice-hockey/ice-hockey.module-impl.js';
 import { FindTheMarbleModule } from './find-the-marble/find-the-marble.module-impl.js';
+import { LudoModule } from './ludo/ludo.module-impl.js';
+import { CryptoLudoRng, LUDO_RNG } from './ludo/ludo-rng.js';
 import { AuthModule } from '../auth/auth.module.js';
 
 /**
@@ -29,6 +31,8 @@ import { AuthModule } from '../auth/auth.module.js';
     PenaltyShootoutModule,
     IceHockeyModule,
     FindTheMarbleModule,
+    { provide: LUDO_RNG, useClass: CryptoLudoRng },
+    LudoModule,
     {
       provide: GAME_MODULES,
       inject: [
@@ -38,6 +42,7 @@ import { AuthModule } from '../auth/auth.module.js';
         PenaltyShootoutModule,
         IceHockeyModule,
         FindTheMarbleModule,
+        LudoModule,
       ],
       useFactory: (
         ticTacToe: TicTacToeModule,
@@ -46,6 +51,7 @@ import { AuthModule } from '../auth/auth.module.js';
         penaltyShootout: PenaltyShootoutModule,
         iceHockey: IceHockeyModule,
         findTheMarble: FindTheMarbleModule,
+        ludo: LudoModule,
       ) => [
         ticTacToe,
         checkers,
@@ -53,6 +59,7 @@ import { AuthModule } from '../auth/auth.module.js';
         penaltyShootout,
         iceHockey,
         findTheMarble,
+        ludo,
       ],
     },
     GameRegistry,

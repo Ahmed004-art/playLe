@@ -27,6 +27,7 @@ import 'package:playle_mobile/features/games/match_screen.dart';
 import 'package:playle_mobile/features/games/stake_confirm_screen.dart';
 import 'package:playle_mobile/features/find_the_marble/marble_screen.dart';
 import 'package:playle_mobile/features/ice_hockey/ice_hockey_screen.dart';
+import 'package:playle_mobile/features/ludo/ludo_screen.dart';
 import 'package:playle_mobile/features/penalty_shootout/penalty_screen.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_board.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_screen.dart';
@@ -82,6 +83,13 @@ const _games = [
     description: 'Hide it under a cup, find theirs.',
     minPlayers: 2,
     maxPlayers: 2,
+  ),
+  GameInfo(
+    id: 'ludo',
+    displayName: 'Ludo',
+    description: 'Race four tokens home.',
+    minPlayers: 2,
+    maxPlayers: 4,
   ),
 ];
 
@@ -145,6 +153,31 @@ Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
     'inSuddenDeath': false,
     'winnerUserId': null,
     'isDraw': false,
+  },
+  'ludo' => {
+    'players': [
+      {
+        'userId': 'user-1',
+        'seat': 0,
+        'tokens': [-1, -1, -1, -1],
+        'eliminated': false,
+      },
+      {
+        'userId': 'user-2',
+        'seat': 2,
+        'tokens': [-1, -1, -1, -1],
+        'eliminated': false,
+      },
+    ],
+    'currentIndex': 0,
+    'phase': 'ROLL',
+    'dice': null,
+    'sixesInRow': 0,
+    'events': const [],
+    'winnerUserId': null,
+    'isDraw': false,
+    'currentTurnUserId': 'user-1',
+    'legalTokens': const [],
   },
   _ => const {},
 };
@@ -217,6 +250,9 @@ class _World {
           gameDisplayName:
               state.uri.queryParameters['name'] ??
               state.pathParameters['gameId']!,
+          // As the app router: the catalog passes the game's player range.
+          minPlayers: int.tryParse(state.uri.queryParameters['min'] ?? '') ?? 2,
+          maxPlayers: int.tryParse(state.uri.queryParameters['max'] ?? '') ?? 2,
           authController: auth,
           matchmakingController: matchmaking,
           challengesController: challenges,
@@ -274,13 +310,26 @@ void main() {
           ..matchRepo.matchToReturn = _match(game.id);
         await _launch(tester, world);
 
+        // The catalog builds lazily: scroll each card into view.
         for (final listed in _games) {
+          await tester.scrollUntilVisible(
+            find.text(listed.displayName),
+            100,
+            scrollable: find.byType(Scrollable).first,
+          );
           expect(find.text(listed.displayName), findsOneWidget);
         }
+        await tester.scrollUntilVisible(
+          find.text(game.displayName),
+          -100,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(find.text(game.displayName));
         await tester.pumpAndSettle();
 
         expect(find.byType(GameLobbyScreen), findsOneWidget);
+        await tester.ensureVisible(find.text('Find Opponent'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Find Opponent'));
         await tester.pumpAndSettle();
 
@@ -291,13 +340,63 @@ void main() {
           'dice' => DiceScreen,
           'penalty_shootout' => PenaltyShootoutScreen,
           'ice_hockey' => IceHockeyScreen,
-          _ => FindTheMarbleScreen,
+          'find_the_marble' => FindTheMarbleScreen,
+          _ => LudoScreen,
         };
         expect(find.byType(expected), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
   }
+
+  for (final players in const [2, 3, 4]) {
+    testWidgets(
+      'Ludo lobby: choosing $players players sends that count to matchmaking',
+      (tester) async {
+        final world = _World();
+        await _launch(tester, world);
+        await tester.scrollUntilVisible(
+          find.text('Ludo'),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Ludo'));
+        await tester.pumpAndSettle();
+
+        // Two players is the default choice.
+        expect(find.byKey(LobbyKeys.playerCount(2)), findsOneWidget);
+        expect(find.byKey(LobbyKeys.playerCount(4)), findsOneWidget);
+        await tester.tap(find.byKey(LobbyKeys.playerCount(players)));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Find Opponent'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Find Opponent'));
+        // Searching shows a spinner: pump frames, do not settle.
+        await tester.pump();
+        await tester.pump();
+
+        expect(world.matchmakingRepo.joinCalls, 1);
+        expect(world.matchmakingRepo.lastPlayerCount, players);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('a two-player-only game shows no player-count choice', (
+    tester,
+  ) async {
+    final world = _World();
+    await _launch(tester, world);
+    await tester.tap(find.text('Tic-Tac-Toe'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(LobbyKeys.playerCount(2)), findsNothing);
+    await tester.tap(find.text('Find Opponent'));
+    // Searching shows a spinner: pump frames, do not settle.
+    await tester.pump();
+    await tester.pump();
+    expect(world.matchmakingRepo.joinCalls, 1);
+    expect(world.matchmakingRepo.lastPlayerCount, isNull);
+  });
 
   testWidgets(
     'a staked match waiting for stakes opens stake confirmation first',

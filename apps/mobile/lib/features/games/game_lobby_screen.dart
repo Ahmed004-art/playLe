@@ -25,9 +25,16 @@ class GameLobbyScreen extends StatefulWidget {
     required this.authController,
     required this.matchmakingController,
     required this.challengesController,
+    this.minPlayers = 2,
+    this.maxPlayers = 2,
   });
 
   final String gameId;
+
+  /// A game playable by several player counts (ADR-030) shows a count
+  /// picker; matchmaking only pairs players who chose the same count.
+  final int minPlayers;
+  final int maxPlayers;
   final String gameDisplayName;
   final AuthController authController;
   final MatchmakingController matchmakingController;
@@ -40,6 +47,7 @@ class GameLobbyScreen extends StatefulWidget {
 class _GameLobbyScreenState extends State<GameLobbyScreen> {
   String? _navigatedMatchId;
   bool _stakingEnabled = false;
+  late int _playerCount = widget.minPlayers;
   final _stakeAmountController = TextEditingController(text: '10');
 
   @override
@@ -121,6 +129,15 @@ class _GameLobbyScreenState extends State<GameLobbyScreen> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
+            if (widget.maxPlayers > widget.minPlayers) ...[
+              _PlayerCountSelector(
+                min: widget.minPlayers,
+                max: widget.maxPlayers,
+                selected: _playerCount,
+                onChanged: (n) => setState(() => _playerCount = n),
+              ),
+              const SizedBox(height: 20),
+            ],
             _StakeSelector(
               enabled: _stakingEnabled,
               amountController: _stakeAmountController,
@@ -146,6 +163,9 @@ class _GameLobbyScreenState extends State<GameLobbyScreen> {
                         onPressed: () => widget.matchmakingController.join(
                           widget.gameId,
                           stake: _selectedStake,
+                          playerCount: widget.maxPlayers > widget.minPlayers
+                              ? _playerCount
+                              : null,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -193,6 +213,57 @@ class _GameLobbyScreenState extends State<GameLobbyScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Stable keys for the lobby's player-count picker.
+abstract final class LobbyKeys {
+  static Key playerCount(int n) => ValueKey('lobby-player-count-$n');
+}
+
+/// How many players to match with (ADR-030). Direct challenges stay
+/// one-to-one, so this applies to "Find Opponent" only.
+class _PlayerCountSelector extends StatelessWidget {
+  const _PlayerCountSelector({
+    required this.min,
+    required this.max,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final int min;
+  final int max;
+  final int selected;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Players', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var n = min; n <= max; n++)
+              ChoiceChip(
+                key: LobbyKeys.playerCount(n),
+                label: Text('$n players'),
+                selected: n == selected,
+                onSelected: (_) => onChanged(n),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Find Opponent matches you with players who chose the same number. '
+          'Challenging a player is always one against one.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
     );
   }
 }

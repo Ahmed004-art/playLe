@@ -49,7 +49,12 @@ export class MatchmakingController {
     @CurrentUser() user: User,
     @Body() dto: MatchmakingGameDto,
   ): Promise<MatchmakingJoinResponseDto> {
-    return this.matchmakingService.join(dto.gameId, user, dto.stake);
+    return this.matchmakingService.join(
+      dto.gameId,
+      user,
+      dto.stake,
+      dto.playerCount,
+    );
   }
 
   @Post('leave')

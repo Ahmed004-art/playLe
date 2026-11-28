@@ -16,6 +16,10 @@ import { GameRegistry } from '../games/game-registry.service.js';
 import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js';
 import { SettlementService } from '../settlement/settlement.service.js';
 import { MATCH_TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants.js';
+import {
+  eliminatePlayerLocked,
+  supportsElimination,
+} from './match-elimination.js';
 import type { CursorPage } from '../common/dto/pagination.dto.js';
 import type { AppConfiguration } from '../config/configuration.js';
 
@@ -334,6 +338,40 @@ export class MatchesService {
               command: await reject('This game does not support resignation'),
               match,
             };
+          }
+          // A multi-player game (ADR-030): resigning eliminates this player;
+          // the match ends only when one player is left.
+          if (supportsElimination(gameModule)) {
+            const outcome = await eliminatePlayerLocked({
+              tx,
+              match,
+              module: gameModule,
+              userId,
+              terminationReason: 'RESIGNATION',
+              finishedStatus: 'COMPLETED',
+              turnTimeoutSeconds: match.game.turnTimeoutSeconds,
+            });
+            if (outcome.kind === 'not-active') {
+              return {
+                command: await reject(
+                  'You have been eliminated from this match',
+                ),
+                match,
+              };
+            }
+            const command = await tx.matchCommand.create({
+              data: {
+                id: commandId,
+                matchId,
+                userId,
+                type,
+                payload: payload as Prisma.InputJsonValue,
+                resultStatus: 'ACCEPTED',
+                stateVersionAfter: outcome.match.stateVersion,
+              },
+            });
+            completedResult = { completed: outcome.kind === 'finished' };
+            return { command, match: outcome.match };
           }
           const opponent = await tx.matchPlayer.findFirst({
             where: { matchId, userId: { not: userId } },

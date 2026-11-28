@@ -7,13 +7,18 @@ class FakeMatchmakingRepository implements MatchmakingRepository {
   );
   bool left = false;
   MatchStakeRequest? lastStakeRequested;
+  int? lastPlayerCount;
+  int joinCalls = 0;
 
   @override
   Future<MatchmakingJoinResult> join(
     String gameId, {
     MatchStakeRequest? stake,
+    int? playerCount,
   }) async {
     lastStakeRequested = stake;
+    lastPlayerCount = playerCount;
+    joinCalls++;
     return joinResult;
   }
 

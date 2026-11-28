@@ -814,3 +814,12 @@ real-money use, is the owner's decision. Not verified on a physical device.
 (`UPDATE "games" SET "enabled" = true WHERE "id" = 'find_the_marble'`), and
 any real-money use, is the owner's decision. Not verified on a physical
 device. **Owner**: project owner.
+
+### 37. Ludo launch is not authorized - owner decision
+**Status**: Implemented and seeded disabled (ADR-030). Enabling it
+(`UPDATE "games" SET "enabled" = true WHERE "id" = 'ludo'`), and any
+real-money use, is the owner's decision. Not verified on a physical device.
+Known limitation: a player eliminated from a 3-4 player match stays in it
+until it ends, so cannot start another match meanwhile. Multi-player direct
+challenges are not built (3-4 player matches come from matchmaking).
+**Owner**: project owner.

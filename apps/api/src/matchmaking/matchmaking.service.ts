@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
@@ -22,10 +26,18 @@ const QUEUED_USERS_KEY = 'matchmaking:queued-users';
  * stake is enforced by construction — see
  * docs/decisions/ADR-016-match-financial-architecture.md).
  */
-const queueKeyFor = (gameId: string, stake?: StakeSpec): string =>
-  stake
+const queueKeyFor = (
+  gameId: string,
+  stake?: StakeSpec,
+  playerCount?: number,
+): string => {
+  const base = stake
     ? `matchmaking:queue:${gameId}:${stake.currency}:${stake.amountMinor}`
     : `matchmaking:queue:${gameId}`;
+  // ADR-030: a game playable by several player counts gets one queue per
+  // count. A game with a single count keeps its existing key unchanged.
+  return playerCount === undefined ? base : `${base}:players:${playerCount}`;
+};
 
 /**
  * Atomically checks the queue length and pops exactly `n` entries only if
@@ -64,9 +76,19 @@ export class MatchmakingService {
     gameId: string,
     user: User,
     stakeRequest?: StakeRequestDto,
+    requestedPlayerCount?: number,
   ): Promise<JoinResult> {
     const userId = user.id;
     const game = await this.gamesService.findEnabledById(gameId);
+
+    const playerCount = requestedPlayerCount ?? game.minPlayers;
+    if (playerCount < game.minPlayers || playerCount > game.maxPlayers) {
+      throw new BadRequestException(
+        game.minPlayers === game.maxPlayers
+          ? `This game is for exactly ${game.minPlayers} players`
+          : `This game is for ${game.minPlayers} to ${game.maxPlayers} players`,
+      );
+    }
 
     // Includes WAITING/READY, not just ACTIVE (Phase 9 — ADR-024, fixes
     // outstanding-work item 14): a staked match still waiting on stake
@@ -93,7 +115,11 @@ export class MatchmakingService {
       : undefined;
 
     const redis = this.redisService.getClient();
-    const queueKey = queueKeyFor(gameId, stake);
+    const queueKey = queueKeyFor(
+      gameId,
+      stake,
+      game.maxPlayers > game.minPlayers ? playerCount : undefined,
+    );
 
     // Atomic "claim" of this user's queue slot — HSETNX prevents the
     // same user from being queued twice by a double-submitted request,
@@ -110,7 +136,7 @@ export class MatchmakingService {
       TRY_MATCH_SCRIPT,
       1,
       queueKey,
-      game.minPlayers,
+      playerCount,
     )) as string[];
 
     if (popped.length === 0) {

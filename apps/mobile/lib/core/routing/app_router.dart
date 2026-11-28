@@ -161,9 +161,16 @@ GoRouter buildAppRouter(
         builder: (context, state) {
           final gameId = state.pathParameters['gameId']!;
           final gameName = state.uri.queryParameters['name'] ?? gameId;
+          final minPlayers =
+              int.tryParse(state.uri.queryParameters['min'] ?? '') ?? 2;
+          final maxPlayers =
+              int.tryParse(state.uri.queryParameters['max'] ?? '') ??
+              minPlayers;
           return GameLobbyScreen(
             gameId: gameId,
             gameDisplayName: gameName,
+            minPlayers: minPlayers,
+            maxPlayers: maxPlayers < minPlayers ? minPlayers : maxPlayers,
             authController: authController,
             matchmakingController: matchmakingController,
             challengesController: challengesController,

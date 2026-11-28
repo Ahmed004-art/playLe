@@ -5,11 +5,16 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Match } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { GameRegistry } from '../games/game-registry.service.js';
 import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js';
 import { SettlementService } from '../settlement/settlement.service.js';
 import { MATCH_TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants.js';
+import {
+  eliminatePlayerLocked,
+  supportsElimination,
+} from './match-elimination.js';
 import type { AppConfiguration } from '../config/configuration.js';
 
 /**
@@ -225,6 +230,19 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
     });
 
     for (const player of stale) {
+      // A multi-player game (ADR-030) eliminates the player instead.
+      if (supportsElimination(this.gameRegistry.get(player.match.gameId))) {
+        await this.eliminateDisconnected(
+          player.matchId,
+          player.userId,
+          cutoff,
+        ).catch((error: unknown) => {
+          this.logger.error(
+            `Disconnect elimination failed for match ${player.matchId}: ${String(error)}`,
+          );
+        });
+        continue;
+      }
       // Re-check status defensively: another sweep tick (or a command
       // that just completed the match) may have already resolved it.
       const stillConnectedOpponent = player.match.players.find(
@@ -262,6 +280,112 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
           });
       }
     }
+  }
+
+  /**
+   * A disconnect past the grace period in a multi-player game (ADR-030),
+   * under the match row lock. If no other active player is still connected,
+   * the match is abandoned with no winner and settlement refunds every
+   * player, including any eliminated earlier. Otherwise the player is
+   * eliminated; if that leaves one player, the match is abandoned with that
+   * player as the winner (as in a two-player game).
+   */
+  async eliminateDisconnected(
+    matchId: string,
+    userId: string,
+    cutoff: Date,
+  ): Promise<void> {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM matches WHERE id = ${matchId} FOR UPDATE`;
+      const match = await tx.match.findUnique({
+        where: { id: matchId },
+        include: { game: true, players: true },
+      });
+      if (!match || match.status !== 'ACTIVE') return null;
+      const gameModule = this.gameRegistry.get(match.gameId);
+      if (!supportsElimination(gameModule)) return null;
+
+      const leaver = match.players.find((p) => p.userId === userId);
+      if (!leaver?.disconnectedAt || leaver.disconnectedAt >= cutoff) {
+        return null; // Reconnected meanwhile.
+      }
+      const active = gameModule.activePlayerIds(
+        gameModule.deserializeState(match.state),
+      );
+      if (!active.includes(userId)) return null; // Already eliminated.
+
+      const anyoneConnected = match.players.some(
+        (p) =>
+          p.userId !== userId &&
+          active.includes(p.userId) &&
+          p.disconnectedAt === null,
+      );
+      if (!anyoneConnected) {
+        const abandoned = await tx.match.update({
+          where: { id: matchId },
+          data: {
+            status: 'ABANDONED',
+            terminationReason: 'ABANDONED_DISCONNECT',
+            completedAt: new Date(),
+            winnerUserId: null,
+            resultIsDraw: false,
+            turnDeadlineAt: null,
+          },
+        });
+        return { match: abandoned, completed: true };
+      }
+
+      const eliminated = await eliminatePlayerLocked({
+        tx,
+        match,
+        module: gameModule,
+        userId,
+        terminationReason: 'ABANDONED_DISCONNECT',
+        finishedStatus: 'ABANDONED',
+        turnTimeoutSeconds: match.game.turnTimeoutSeconds,
+      });
+      return eliminated.kind === 'not-active'
+        ? null
+        : {
+            match: eliminated.match,
+            completed: eliminated.kind === 'finished',
+          };
+    }, MATCH_TRANSACTION_OPTIONS);
+
+    if (!outcome) return;
+    if (!outcome.completed) {
+      this.emitMatchState(outcome.match);
+      this.logger.log(
+        `Player ${userId} eliminated after disconnecting from match ${matchId}`,
+      );
+      return;
+    }
+    this.emitter.emitToMatch(matchId, 'match:completed', {
+      matchId,
+      winnerUserId: outcome.match.winnerUserId,
+      resultIsDraw: false,
+      terminationReason: 'ABANDONED_DISCONNECT',
+    });
+    this.logger.log(
+      `Match ${matchId} abandoned (player ${userId} disconnected past grace period)`,
+    );
+    await this.settlementService.settle(matchId).catch((error: unknown) => {
+      this.logger.error(
+        `Settlement failed for abandoned match ${matchId}: ${String(error)}`,
+      );
+    });
+  }
+
+  /** The room's view after an elimination that did not end the match. */
+  private emitMatchState(match: Match): void {
+    this.emitter.emitToMatch(match.id, 'match:state', {
+      matchId: match.id,
+      stateVersion: match.stateVersion,
+      state: this.gameRegistry.viewState(match.gameId, match.state, null),
+      status: match.status,
+      turnDeadlineAt: match.turnDeadlineAt,
+      pendingDrawOfferByUserId: match.pendingDrawOfferByUserId,
+    });
   }
 
   /**
@@ -315,13 +439,34 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
       const state = gameModule.deserializeState(match.state);
       const timedOutUserId = gameModule.currentTurnUserId(state);
 
+      // A multi-player game (ADR-030): the timed-out player is eliminated
+      // and play continues; the match ends only when one player is left.
+      if (supportsElimination(gameModule) && timedOutUserId) {
+        const game = await tx.game.findUnique({ where: { id: match.gameId } });
+        const eliminated = await eliminatePlayerLocked({
+          tx,
+          match,
+          module: gameModule,
+          userId: timedOutUserId,
+          terminationReason: 'TURN_TIMEOUT',
+          finishedStatus: 'COMPLETED',
+          turnTimeoutSeconds: game?.turnTimeoutSeconds ?? null,
+        });
+        return eliminated.kind === 'not-active'
+          ? null
+          : {
+              match: eliminated.match,
+              completed: eliminated.kind === 'finished',
+            };
+      }
+
       const opponent = timedOutUserId
         ? await tx.matchPlayer.findFirst({
             where: { matchId, userId: { not: timedOutUserId } },
           })
         : null;
 
-      return tx.match.update({
+      const updated = await tx.match.update({
         where: { id: matchId },
         data: {
           status: 'COMPLETED',
@@ -334,12 +479,18 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
           pendingDrawOfferExpiresAt: null,
         },
       });
+      return { match: updated, completed: true };
     }, MATCH_TRANSACTION_OPTIONS);
 
+    if (outcome && !outcome.completed) {
+      this.emitMatchState(outcome.match);
+      this.logger.log(`Player eliminated on turn timeout in match ${matchId}`);
+      return;
+    }
     if (outcome) {
       this.emitter.emitToMatch(matchId, 'match:completed', {
         matchId,
-        winnerUserId: outcome.winnerUserId,
+        winnerUserId: outcome.match.winnerUserId,
         resultIsDraw: false,
         terminationReason: 'TURN_TIMEOUT',
       });
