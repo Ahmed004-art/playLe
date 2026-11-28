@@ -304,7 +304,13 @@ class _RoundMarks extends StatelessWidget {
       children: [
         SizedBox(
           width: 72,
-          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          // A player's name can be long (ADR-031): one line, shortened.
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         for (final round in rounds)
           Icon(

@@ -30,25 +30,43 @@ export const DISPLAY_NAME_MIN = 2;
 export const DISPLAY_NAME_MAX = 30;
 
 /**
- * Letters and digits from any script, plus single spaces, `.`, `_`, `-` and
- * `'` between them. Rules out control and zero-width characters, emoji and
- * symbols, so a name cannot be blank-looking or break a layout.
+ * Letters (with their combining marks, so names in scripts such as Devanagari
+ * or Arabic are accepted) and digits from any script, plus spaces, `.`, `_`,
+ * `-` and `'` between them. Rules out control, format and zero-width
+ * characters, emoji and symbols, so a name cannot be blank-looking or break a
+ * layout.
  */
 const DISPLAY_NAME_PATTERN =
-  /^[\p{L}\p{N}](?:[\p{L}\p{N}._' -]*[\p{L}\p{N}])?$/u;
+  /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}._' -]*[\p{L}\p{M}\p{N}])?$/u;
+
+/** A run of stacked combining marks ("Zalgo" text) that would break layouts. */
+const STACKED_MARKS = /\p{M}{4,}/u;
 
 /**
- * Words that would let a player pass as staff. Matched case-insensitively
- * anywhere in the name, ignoring spaces and punctuation.
+ * Terms that would let a player pass as staff. A name is reserved when any of
+ * its words *is* one of these, case-insensitively, where words are separated
+ * by spaces, dots, underscores or hyphens ("PlayLe Support", "admin.team",
+ * "the_moderator"). A longer word that merely contains a term ("Supporter",
+ * "Administrator", "Systematic") is not reserved.
  */
-const RESERVED_WORDS = [
+const RESERVED_WORDS: ReadonlySet<string> = new Set([
   'playle',
   'admin',
   'support',
   'moderator',
   'official',
   'system',
-];
+]);
+
+/** The words of a name, for the reserved-term check. */
+function wordsOf(value: string): string[] {
+  // NFKC folds look-alike forms (e.g. full-width "ａｄｍｉｎ") to plain letters.
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/[\s._-]+/u)
+    .filter((w) => w !== '');
+}
 
 export type DisplayNameCheck =
   { ok: true; value: string | null } | { ok: false; reason: string };
@@ -70,7 +88,7 @@ export function checkDisplayName(input: string | null): DisplayNameCheck {
       reason: `Display name must be ${DISPLAY_NAME_MIN} to ${DISPLAY_NAME_MAX} characters`,
     };
   }
-  if (!DISPLAY_NAME_PATTERN.test(value)) {
+  if (!DISPLAY_NAME_PATTERN.test(value) || STACKED_MARKS.test(value)) {
     return {
       ok: false,
       reason:
@@ -78,8 +96,7 @@ export function checkDisplayName(input: string | null): DisplayNameCheck {
         'and must start and end with a letter or number',
     };
   }
-  const squashed = value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  if (RESERVED_WORDS.some((word) => squashed.includes(word))) {
+  if (wordsOf(value).some((word) => RESERVED_WORDS.has(word))) {
     return {
       ok: false,
       reason: 'That display name is reserved',

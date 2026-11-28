@@ -144,6 +144,68 @@ void main() {
     expect(find.text("Ama's turn"), findsOneWidget);
   });
 
+  testWidgets('a 30-character name fits a small phone at 2x text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const longName = 'Abibatu Mariama Kamara-Conteh';
+    final match = MatchInfo(
+      id: 'm3',
+      gameId: 'ice_hockey',
+      status: 'ACTIVE',
+      stateVersion: 0,
+      state: const {
+        'playerOrder': ['user-1', 'user-2'],
+        'attacks': [],
+        'goals': [0, 0],
+        'attackerUserId': 'user-1',
+        'defenderUserId': 'user-2',
+        'defenderHasChosen': false,
+        'period': 1,
+        'inOvertime': false,
+        'winnerUserId': null,
+        'isDraw': false,
+      },
+      winnerUserId: null,
+      resultIsDraw: false,
+      supportsResignation: true,
+      supportsDraws: false,
+      players: const [
+        MatchPlayerInfo(userId: 'user-1', seat: 0, connected: true),
+        MatchPlayerInfo(
+          userId: 'user-2',
+          seat: 1,
+          connected: false,
+          username: 'abibatu',
+          displayName: longName,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 568),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: IceHockeyScreen(
+            match: match,
+            currentUserId: 'user-1',
+            lastRejection: null,
+            onShoot: (_) async {},
+            onPositionGoalie: (_) async {},
+            onExit: () {},
+            onResign: () async {},
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('$longName disconnected'), findsOneWidget);
+  });
+
   testWidgets('Ludo shows each player\'s name with their colour', (
     tester,
   ) async {

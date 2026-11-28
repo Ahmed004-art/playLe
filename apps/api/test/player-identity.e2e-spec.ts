@@ -165,6 +165,21 @@ describe('Player identity (e2e)', () => {
       ]);
     });
 
+    it('reserves staff terms only as whole words', async () => {
+      const me = await registerUser('pidres');
+      for (const reserved of ['admin.team', 'PlayLe_Support', 'my-system']) {
+        await patch(me, { displayName: reserved }).expect(400);
+      }
+      for (const fine of ['Supporter', 'Administrator', 'Systematic Kofi']) {
+        const res = await patch(me, { displayName: fine }).expect(200);
+        expect(res.body.displayName).toBe(fine);
+      }
+      // Names in scripts with combining marks are letters too.
+      const hindi = 'प्रिया';
+      const res = await patch(me, { displayName: hindi }).expect(200);
+      expect(res.body.displayName).toBe(hindi);
+    });
+
     it('changes only the fields given; null or blank clears', async () => {
       const me = await registerUser('pidpart');
       await patch(me, { displayName: 'First Name', avatarKey: 'star' }).expect(

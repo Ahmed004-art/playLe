@@ -21,12 +21,22 @@ omitted field is unchanged; `null` clears it. The route uses the existing
 
 **Display name** (`users/profile-rules.ts`, the single source of the rules):
 NFC-normalised, whitespace collapsed and trimmed; blank clears it. 2-30
-characters (code points); letters and digits of any script plus space and
-`. _ - '`, starting and ending with a letter or digit - so no control or
-zero-width characters, emoji, symbols or markup. Names containing `playle`,
-`admin`, `support`, `moderator`, `official` or `system` (ignoring case and
-punctuation) are reserved, so a player cannot pose as staff. Display names are
-not unique; the username stays the unique identifier.
+characters (code points); letters (with their combining marks, so Devanagari,
+Arabic or Thai names work) and digits of any script, plus space and
+`. _ - '`, starting and ending with a letter or digit. No control, format or
+zero-width characters, emoji, symbols or markup, and no run of four or more
+stacked combining marks.
+
+**Reserved terms** (owner-refined): `playle`, `admin`, `support`,
+`moderator`, `official` and `system`, matched case-insensitively as **whole
+words**, where words are separated by spaces, dots, underscores or hyphens:
+"PlayLe Support", "admin.team", "team_moderator" and "my-system" are rejected;
+"Supporter", "Administrator", "Systematic" and "PlayLeFan" are accepted. Words
+are compared after NFKC folding, so full-width look-alikes ("ａｄｍｉｎ") are
+caught. Not caught: an apostrophe joins a word ("Admin's" is one word),
+camel-case runs ("PlayLeAdmin") are one word, and cross-script homoglyphs (a
+Cyrillic "а" in "аdmin") are not folded. Display names are not unique; the
+username stays the unique identifier.
 
 **Avatar**: a new nullable `users.avatarKey` column holding one of twelve
 preset keys (`AVATAR_PRESETS`). The mobile app draws each as a built-in icon

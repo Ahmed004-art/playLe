@@ -135,6 +135,22 @@ void main() {
     expect(find.text('Profile saved'), findsOneWidget);
   });
 
+  testWidgets('a saved profile is reported saved even if the refresh fails', (
+    tester,
+  ) async {
+    final (auth, authRepo) = await _signIn();
+    authRepo.nextError = const NetworkException('offline');
+    final profiles = _FakeProfileRepository();
+    await tester.pumpWidget(_wrap(auth, profiles));
+
+    await tester.enterText(find.byKey(EditProfileKeys.displayName), 'New Name');
+    await _tapSave(tester);
+
+    expect(profiles.calls, [('New Name', 'moon')]);
+    expect(find.text('Profile saved'), findsOneWidget);
+    expect(find.text('offline'), findsNothing);
+  });
+
   testWidgets('choosing initials sends no avatar; a blank name clears it', (
     tester,
   ) async {

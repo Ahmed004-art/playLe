@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/errors/app_exception.dart';
+import '../../core/logging/app_logger.dart';
 import '../../core/profile/profile_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -80,7 +81,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         displayName: _name.text,
         avatarKey: _avatarKey,
       );
-      await widget.authController.refreshUser();
+      // Saved. Refreshing the signed-in user is best-effort: a failure here
+      // must not report the save itself as failed.
+      try {
+        await widget.authController.refreshUser();
+      } catch (e) {
+        AppLogger.instance.warning('Profile saved; user refresh failed: $e');
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
