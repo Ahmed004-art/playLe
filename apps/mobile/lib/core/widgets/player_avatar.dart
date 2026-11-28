@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import 'avatar_presets.dart';
 
 /// A round avatar showing a player's initials. The API has no avatar image
 /// for players (and this app must not invent one), so initials are the real
@@ -8,9 +9,17 @@ import '../theme/app_colors.dart';
 /// "P". Decorative - the player's name is always shown beside it - so it is
 /// excluded from the semantics tree.
 class PlayerAvatar extends StatelessWidget {
-  const PlayerAvatar({super.key, required this.name, this.radius = 24});
+  const PlayerAvatar({
+    super.key,
+    required this.name,
+    this.avatarKey,
+    this.radius = 24,
+  });
 
   final String name;
+
+  /// A preset avatar (ADR-031); initials when `null` or unknown.
+  final String? avatarKey;
   final double radius;
 
   /// "Ada Lovelace" -> "AL", "playerone" -> "P", blank -> "?".
@@ -33,6 +42,16 @@ class PlayerAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final preset = avatarPresetFor(avatarKey);
+    if (preset != null) {
+      return ExcludeSemantics(
+        child: CircleAvatar(
+          radius: radius,
+          backgroundColor: preset.color.withValues(alpha: 0.25),
+          child: Icon(preset.icon, size: radius * 1.1, color: preset.color),
+        ),
+      );
+    }
     return ExcludeSemantics(
       child: CircleAvatar(
         radius: radius,

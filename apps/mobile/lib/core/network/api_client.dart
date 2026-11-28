@@ -145,6 +145,15 @@ class ApiClient {
     }
   }
 
+  /// `PATCH path` (Phase 14.1: editing your own profile).
+  Future<Response<T>> patch<T>(String path, {Object? data}) async {
+    try {
+      return await _dio.patch<T>(path, data: data);
+    } on DioException catch (e) {
+      throw _toNetworkException(e);
+    }
+  }
+
   /// `DELETE path`. Used by the Phase 12 social endpoints (remove a friend,
   /// unblock a player), which answer `204 No Content`.
   Future<Response<T>> delete<T>(String path) async {

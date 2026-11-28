@@ -108,6 +108,7 @@ class PlayerProfile {
     required this.id,
     required this.username,
     required this.displayName,
+    this.avatarKey,
     required this.gamesPlayed,
     required this.wins,
     required this.losses,
@@ -119,6 +120,7 @@ class PlayerProfile {
       id: _requireString(json, 'id'),
       username: _requireString(json, 'username'),
       displayName: _optionalString(json, 'displayName'),
+      avatarKey: _optionalString(json, 'avatarKey'),
       gamesPlayed: _requireCount(json, 'gamesPlayed'),
       wins: _requireCount(json, 'wins'),
       losses: _requireCount(json, 'losses'),
@@ -129,6 +131,7 @@ class PlayerProfile {
   final String id;
   final String username;
   final String? displayName;
+  final String? avatarKey;
   final int gamesPlayed;
   final int wins;
   final int losses;
@@ -184,6 +187,7 @@ class MatchHistoryEntry {
     required this.resultIsDraw,
     required this.terminationReason,
     required this.playerUserIds,
+    this.playerLabels = const {},
     required this.createdAt,
     required this.completedAt,
   });
@@ -198,6 +202,16 @@ class MatchHistoryEntry {
       resultIsDraw: _requireBool(json, 'resultIsDraw'),
       terminationReason: _optionalString(json, 'terminationReason'),
       playerUserIds: players.map((p) => _requireString(p, 'userId')).toList(),
+      // Names the server includes for players this viewer may see (ADR-031);
+      // a player hidden by a block has none.
+      playerLabels: {
+        for (final p in players)
+          if (_optionalString(p, 'username') case final username?)
+            _requireString(p, 'userId'): playerDisplayLabel(
+              _optionalString(p, 'displayName'),
+              username,
+            ),
+      },
       createdAt: _requireDate(json, 'createdAt'),
       completedAt: _optionalDate(json, 'completedAt'),
     );
@@ -217,6 +231,9 @@ class MatchHistoryEntry {
   /// `CANCELLED_BY_PLAYER`), or `null` for an ordinary game result.
   final String? terminationReason;
   final List<String> playerUserIds;
+
+  /// userId -> name to show, for players the server named.
+  final Map<String, String> playerLabels;
   final DateTime createdAt;
   final DateTime? completedAt;
 

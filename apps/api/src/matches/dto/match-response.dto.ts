@@ -6,6 +6,24 @@ export class MatchPlayerResponseDto {
   @ApiProperty() userId!: string;
   @ApiProperty() seat!: number;
   @ApiProperty() connected!: boolean;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Phase 14.1 (ADR-031). Null when this player is hidden from the viewer ' +
+      'by a block in either direction, or the account is no longer active - ' +
+      'the same rule as GET /users/summaries.',
+  })
+  username!: string | null;
+  @ApiProperty({ nullable: true, type: String }) displayName!: string | null;
+  @ApiProperty({ nullable: true, type: String }) avatarKey!: string | null;
+}
+
+/** How a player is labelled for one viewer (see `ProfilesService.getSummaries`). */
+export interface PlayerIdentity {
+  username: string;
+  displayName: string | null;
+  avatarKey: string | null;
 }
 
 export class MatchResponseDto {
@@ -57,6 +75,8 @@ export function toMatchResponse(
   capabilities: { supportsResignation: boolean; supportsDraws: boolean },
   /** The state as this viewer may see it (`GameRegistry.viewState`). */
   state: unknown = match.state,
+  /** Players this viewer may see named; anyone missing is unnamed. */
+  identities: ReadonlyMap<string, PlayerIdentity> = new Map(),
 ): MatchResponseDto {
   return {
     id: match.id,
@@ -72,11 +92,17 @@ export function toMatchResponse(
     pendingDrawOfferByUserId: match.pendingDrawOfferByUserId,
     supportsResignation: capabilities.supportsResignation,
     supportsDraws: capabilities.supportsDraws,
-    players: match.players.map((p) => ({
-      userId: p.userId,
-      seat: p.seat,
-      connected: p.disconnectedAt === null,
-    })),
+    players: match.players.map((p) => {
+      const identity = identities.get(p.userId);
+      return {
+        userId: p.userId,
+        seat: p.seat,
+        connected: p.disconnectedAt === null,
+        username: identity?.username ?? null,
+        displayName: identity?.displayName ?? null,
+        avatarKey: identity?.avatarKey ?? null,
+      };
+    }),
     createdAt: match.createdAt,
     startedAt: match.startedAt,
     completedAt: match.completedAt,

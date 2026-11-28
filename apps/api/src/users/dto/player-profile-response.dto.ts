@@ -14,6 +14,13 @@ export class PlayerProfileResponseDto {
     description: 'As stored; clients fall back to the username when null.',
   })
   displayName!: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'A preset avatar key (ADR-031), or null.',
+  })
+  avatarKey!: string | null;
   @ApiProperty({
     description:
       'COMPLETED matches with a confirmed outcome (wins + losses + draws).',

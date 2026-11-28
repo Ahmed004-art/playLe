@@ -187,6 +187,7 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
         id: other.userId,
         username: other.username,
         displayName: 'Other Person',
+        avatarKey: null,
         gamesPlayed: 0,
         wins: 0,
         losses: 0,
@@ -458,7 +459,7 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
       );
     });
 
-    it('returns only id, username and display name, once per player, in request order', async () => {
+    it('returns only id, username, display name and preset avatar, once per player, in request order', async () => {
       const viewer = await registerUser('sm3v');
       const a = await registerUser('sm3a');
       const b = await registerUser('sm3b');
@@ -473,8 +474,18 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
       ).expect(200);
 
       expect(res.body.items).toEqual([
-        { id: b.userId, username: b.username, displayName: null },
-        { id: a.userId, username: a.username, displayName: 'Ay' },
+        {
+          id: b.userId,
+          username: b.username,
+          displayName: null,
+          avatarKey: null,
+        },
+        {
+          id: a.userId,
+          username: a.username,
+          displayName: 'Ay',
+          avatarKey: null,
+        },
       ]);
       expect(JSON.stringify(res.body)).not.toContain('@example.com');
     });

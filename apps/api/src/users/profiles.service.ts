@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { BlocksService } from '../blocks/blocks.service.js';
 import {
@@ -7,6 +11,11 @@ import {
 } from '../blocks/block-visibility.js';
 import type { PlayerProfileResponseDto } from './dto/player-profile-response.dto.js';
 import type { PlayerSummaryResponseDto } from './dto/player-summary-response.dto.js';
+import type {
+  OwnProfileResponseDto,
+  UpdateProfileDto,
+} from './dto/update-profile.dto.js';
+import { checkDisplayName } from './profile-rules.js';
 
 export interface MatchStats {
   gamesPlayed: number;
@@ -17,8 +26,9 @@ export interface MatchStats {
 
 /**
  * Public player profiles, batch summaries and match statistics (Phase 12 PR 2
- * - ADR-026). Read-only: nothing here writes, and nothing touches wallets,
- * stakes, settlement or the ledger.
+ * - ADR-026). The only write is a player editing their own display name and
+ * preset avatar (Phase 14.1 - ADR-031); nothing here touches wallets, stakes,
+ * settlement or the ledger.
  */
 @Injectable()
 export class ProfilesService {
@@ -38,7 +48,13 @@ export class ProfilesService {
   ): Promise<PlayerProfileResponseDto> {
     const player = await this.prisma.user.findUnique({
       where: { id: playerId },
-      select: { id: true, username: true, displayName: true, status: true },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        avatarKey: true,
+        status: true,
+      },
     });
     if (!player || player.status !== 'ACTIVE') {
       throw new NotFoundException('Player not found');
@@ -58,6 +74,7 @@ export class ProfilesService {
       id: player.id,
       username: player.username,
       displayName: player.displayName,
+      avatarKey: player.avatarKey,
       ...stats,
     };
   }
@@ -78,7 +95,7 @@ export class ProfilesService {
 
     const users = await this.prisma.user.findMany({
       where: { id: { in: ids }, status: 'ACTIVE' },
-      select: { id: true, username: true, displayName: true },
+      select: { id: true, username: true, displayName: true, avatarKey: true },
     });
     const relations = await this.blocksService.relationsBetween(
       viewerId,
@@ -102,9 +119,39 @@ export class ProfilesService {
               id: user.id,
               username: user.username,
               displayName: user.displayName,
+              avatarKey: user.avatarKey,
             },
           ]
         : [];
+    });
+  }
+
+  /**
+   * The caller edits their own display name and/or preset avatar. There is no
+   * way to name another user: the id comes from the authenticated session
+   * only. An omitted field is left unchanged; `null` (or a blank name) clears
+   * it. The avatar key was already checked against `AVATAR_PRESETS` by the
+   * DTO; the display name is normalised and checked here.
+   */
+  async updateOwnProfile(
+    userId: string,
+    dto: UpdateProfileDto,
+  ): Promise<OwnProfileResponseDto> {
+    if (dto.displayName === undefined && dto.avatarKey === undefined) {
+      throw new BadRequestException('Nothing to update');
+    }
+    const data: { displayName?: string | null; avatarKey?: string | null } = {};
+    if (dto.displayName !== undefined) {
+      const check = checkDisplayName(dto.displayName);
+      if (!check.ok) throw new BadRequestException(check.reason);
+      data.displayName = check.value;
+    }
+    if (dto.avatarKey !== undefined) data.avatarKey = dto.avatarKey;
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data,
+      select: { id: true, username: true, displayName: true, avatarKey: true },
     });
   }
 

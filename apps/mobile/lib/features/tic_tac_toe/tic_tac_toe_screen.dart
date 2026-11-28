@@ -160,6 +160,7 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
                   ],
                 ),
                 opponentConnected: opponent.connected,
+                opponentName: opponent.label,
                 isMyTurn: isMyTurn,
                 finished: match.isFinished,
                 turnDeadlineAt: match.turnDeadlineAt,

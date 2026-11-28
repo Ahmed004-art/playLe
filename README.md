@@ -351,6 +351,11 @@ this repository.
   the last standing wins). Only first place is paid, through the unchanged 10%
   settlement. Seeded **disabled**. See
   [ADR-030](docs/decisions/ADR-030-ludo-and-multiplayer-elimination.md).
+- **Phase 14.1 - Player identity**: players edit their own display name and
+  choose a preset avatar (no uploads); match data names every player (block
+  rules respected) so match screens, Ludo and history show names; each game
+  has its own catalog icon. See
+  [ADR-031](docs/decisions/ADR-031-player-identity.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

@@ -213,7 +213,11 @@ class _ProfileHeader extends StatelessWidget {
     return SurfaceCard(
       child: Column(
         children: [
-          PlayerAvatar(name: profile.displayLabel, radius: 40),
+          PlayerAvatar(
+            name: profile.displayLabel,
+            avatarKey: profile.avatarKey,
+            radius: 40,
+          ),
           const SizedBox(height: AppSpacing.md),
           Text(
             profile.displayLabel,

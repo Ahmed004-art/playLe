@@ -83,6 +83,10 @@ class _LudoScreenState extends State<LudoScreen> {
     final match = widget.match;
     final me = widget.currentUserId;
     final view = LudoView.fromJson(match.state);
+    // Player names the server gave this viewer (ADR-031); colours otherwise.
+    final names = <String, String>{
+      for (final p in match.players) p.userId: ?p.label,
+    };
     final finished = match.isFinished;
     final mine = view.player(me);
     final iAmOut = mine?.eliminated ?? false;
@@ -137,7 +141,7 @@ class _LudoScreenState extends State<LudoScreen> {
                   onOfferDraw: () {},
                 ),
               const SizedBox(height: AppSpacing.sm),
-              _Players(view: view, me: me, finished: finished),
+              _Players(view: view, me: me, names: names, finished: finished),
             ],
             board: _Board(
               key: LudoKeys.board,
@@ -150,7 +154,7 @@ class _LudoScreenState extends State<LudoScreen> {
               const SizedBox(height: AppSpacing.sm),
               if (!finished) ...[
                 Text(
-                  _prompt(view, me, isMyTurn, iAmOut),
+                  _prompt(view, me, names, isMyTurn, iAmOut),
                   key: LudoKeys.prompt,
                   textAlign: TextAlign.center,
                   style: textTheme.titleMedium,
@@ -202,7 +206,7 @@ class _LudoScreenState extends State<LudoScreen> {
                 ],
               ],
               const SizedBox(height: AppSpacing.sm),
-              _Events(view: view, me: me),
+              _Events(view: view, me: me, names: names),
               if (widget.lastRejection != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -214,7 +218,7 @@ class _LudoScreenState extends State<LudoScreen> {
                 ),
               if (finished) ...[
                 const SizedBox(height: AppSpacing.sm),
-                if (_outcomeNote(match, view, me) case final note?)
+                if (_outcomeNote(match, view, me, names) case final note?)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: Text(
@@ -246,12 +250,27 @@ class _LudoScreenState extends State<LudoScreen> {
   }
 }
 
-String _name(LudoView view, String userId, String me) {
+/// "You", or the player's name with their colour, or just the colour.
+String _name(
+  LudoView view,
+  String userId,
+  String me,
+  Map<String, String> names,
+) {
   if (userId == me) return 'You';
-  return view.player(userId)?.colorName ?? 'A player';
+  final colour = view.player(userId)?.colorName;
+  final name = names[userId];
+  if (name == null) return colour ?? 'A player';
+  return colour == null ? name : '$name ($colour)';
 }
 
-String _prompt(LudoView view, String me, bool myTurn, bool iAmOut) {
+String _prompt(
+  LudoView view,
+  String me,
+  Map<String, String> names,
+  bool myTurn,
+  bool iAmOut,
+) {
   if (iAmOut) return 'You have been eliminated. You can keep watching.';
   if (myTurn) {
     return view.phase == 'MOVE'
@@ -260,14 +279,19 @@ String _prompt(LudoView view, String me, bool myTurn, bool iAmOut) {
   }
   final current = view.currentTurnUserId;
   if (current == null) return '';
-  final who = _name(view, current, me);
+  final who = _name(view, current, me, names);
   return view.phase == 'MOVE'
       ? '$who rolled ${view.dice} and is choosing a token...'
       : 'Waiting for $who to roll...';
 }
 
-String _describe(LudoEventInfo e, LudoView view, String me) {
-  final who = _name(view, e.userId, me);
+String _describe(
+  LudoEventInfo e,
+  LudoView view,
+  String me,
+  Map<String, String> names,
+) {
+  final who = _name(view, e.userId, me, names);
   return switch (e.kind) {
     'ROLL' => '$who rolled ${e.value}.',
     'MOVE' =>
@@ -285,7 +309,12 @@ String _describe(LudoEventInfo e, LudoView view, String me) {
   };
 }
 
-String? _outcomeNote(MatchInfo match, LudoView view, String me) {
+String? _outcomeNote(
+  MatchInfo match,
+  LudoView view,
+  String me,
+  Map<String, String> names,
+) {
   final winner = match.winnerUserId;
   if (winner == null) {
     return match.terminationReason == 'ABANDONED_DISCONNECT'
@@ -299,7 +328,7 @@ String? _outcomeNote(MatchInfo match, LudoView view, String me) {
         ? 'You got all four tokens home!'
         : 'You are the last player standing.';
   }
-  final name = _name(view, winner, me);
+  final name = _name(view, winner, me, names);
   return (mine?.eliminated ?? false)
       ? 'You were eliminated. $name won.'
       : '$name won.';
@@ -310,11 +339,13 @@ class _Players extends StatelessWidget {
   const _Players({
     required this.view,
     required this.me,
+    required this.names,
     required this.finished,
   });
 
   final LudoView view;
   final String me;
+  final Map<String, String> names;
   final bool finished;
 
   @override
@@ -330,6 +361,7 @@ class _Players extends StatelessWidget {
             container: true,
             label: [
               p.userId == me ? '${p.colorName}, you' : p.colorName,
+              if (p.userId != me && names[p.userId] != null) names[p.userId]!,
               '${p.tokensHome} of 4 home',
               if (p.eliminated) 'eliminated',
               if (!finished && view.currentTurnUserId == p.userId) 'on turn',
@@ -359,8 +391,8 @@ class _Players extends StatelessWidget {
                   Flexible(
                     child: Text(
                       p.eliminated
-                          ? '${p.userId == me ? 'You' : p.colorName}: out'
-                          : '${p.userId == me ? 'You' : p.colorName} ${p.tokensHome}/4',
+                          ? '${p.userId == me ? 'You' : names[p.userId] ?? p.colorName}: out'
+                          : '${p.userId == me ? 'You' : names[p.userId] ?? p.colorName} ${p.tokensHome}/4',
                       style: textTheme.bodySmall?.copyWith(
                         decoration: p.eliminated
                             ? TextDecoration.lineThrough
@@ -410,15 +442,16 @@ class _Die extends StatelessWidget {
 
 /// The most recent events, newest first.
 class _Events extends StatelessWidget {
-  const _Events({required this.view, required this.me});
+  const _Events({required this.view, required this.me, required this.names});
 
   final LudoView view;
   final String me;
+  final Map<String, String> names;
 
   @override
   Widget build(BuildContext context) {
     final lines = view.events.reversed
-        .map((e) => _describe(e, view, me))
+        .map((e) => _describe(e, view, me, names))
         .where((l) => l.isNotEmpty)
         .take(3)
         .toList();

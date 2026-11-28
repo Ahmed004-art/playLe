@@ -1,9 +1,11 @@
 import {
+  Body,
   Controller,
   Get,
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +22,11 @@ import { UserLookupResponseDto } from './dto/user-lookup-response.dto.js';
 import { PlayerProfileResponseDto } from './dto/player-profile-response.dto.js';
 import { PlayerSummariesQueryDto } from './dto/player-summaries-query.dto.js';
 import { PlayerSummariesResponseDto } from './dto/player-summary-response.dto.js';
+import {
+  OwnProfileResponseDto,
+  UpdateProfileDto,
+} from './dto/update-profile.dto.js';
+import { SocialThrottle } from '../common/social-throttle.js';
 import { BlocksService } from '../blocks/blocks.service.js';
 import { isHiddenFromProfileAndLookup } from '../blocks/block-visibility.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -65,6 +72,28 @@ export class UsersController {
       }
     }
     return { id: user.id, username: user.username };
+  }
+
+  // Declared before any `:id` route so `me` is never read as an id.
+  @Patch('me/profile')
+  @SocialThrottle()
+  @ApiOperation({
+    summary:
+      'Edit your own display name and/or preset avatar (Phase 14.1). Only ' +
+      'ever the authenticated user: there is no way to name another account.',
+  })
+  @ApiResponse({ status: 200, type: OwnProfileResponseDto })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid or reserved display name, unknown avatar, an unexpected field, ' +
+      'or nothing to update.',
+  })
+  updateOwnProfile(
+    @CurrentUser() user: User,
+    @Body() dto: UpdateProfileDto,
+  ): Promise<OwnProfileResponseDto> {
+    return this.profilesService.updateOwnProfile(user.id, dto);
   }
 
   // Declared before any `:id` route so `summaries` is never read as an id.

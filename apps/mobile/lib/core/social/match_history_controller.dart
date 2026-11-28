@@ -138,9 +138,18 @@ class MatchHistoryController extends ChangeNotifier {
       opponentLabel = 'Unknown opponent';
     } else if (opponents.length == 1) {
       opponentUserId = opponents.first;
-      opponentLabel = _names[opponents.first] ?? 'Player unavailable';
+      opponentLabel =
+          entry.playerLabels[opponents.first] ??
+          _names[opponents.first] ??
+          'Player unavailable';
     } else {
-      opponentLabel = '${opponents.length} opponents';
+      // Multi-player (Ludo): name everyone the server named.
+      final named = [
+        for (final id in opponents) ?(entry.playerLabels[id] ?? _names[id]),
+      ];
+      opponentLabel = named.length == opponents.length
+          ? named.join(', ')
+          : '${opponents.length} opponents';
     }
 
     return MatchHistoryItem(
@@ -158,7 +167,9 @@ class MatchHistoryController extends ChangeNotifier {
     final wanted = <String>{};
     for (final entry in entries) {
       for (final id in entry.playerUserIds) {
-        if (id != myUserId && !_askedAbout.contains(id)) {
+        if (id != myUserId &&
+            !_askedAbout.contains(id) &&
+            !entry.playerLabels.containsKey(id)) {
           wanted.add(id);
         }
       }

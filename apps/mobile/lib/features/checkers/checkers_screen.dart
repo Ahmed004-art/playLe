@@ -188,6 +188,7 @@ class _CheckersScreenState extends State<CheckersScreen> {
                   ],
                 ),
                 opponentConnected: opponent.connected,
+                opponentName: opponent.label,
                 isMyTurn: isMyTurn,
                 finished: match.isFinished,
                 turnDeadlineAt: match.turnDeadlineAt,
