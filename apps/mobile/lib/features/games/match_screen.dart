@@ -12,6 +12,7 @@ import '../../core/widgets/loading_view.dart';
 import '../checkers/checkers_screen.dart';
 import '../dice/dice_screen.dart';
 import '../find_the_marble/marble_screen.dart';
+import '../ludo/ludo_screen.dart';
 import '../ice_hockey/ice_hockey_screen.dart';
 import '../penalty_shootout/penalty_screen.dart';
 import '../tic_tac_toe/tic_tac_toe_screen.dart';
@@ -204,6 +205,27 @@ class _MatchScreenState extends State<MatchScreen> {
                           widget.matchController.submitMove({'hide': cup}),
                       onGuess: (cup) =>
                           widget.matchController.submitMove({'guess': cup}),
+                      onExit: () => context.go('/account'),
+                      onResign: widget.matchController.resign,
+                      onDispute: (reason) async {
+                        await widget.disputesController.create(
+                          match.id,
+                          reason,
+                        );
+                      },
+                    ),
+                    'ludo' => LudoScreen(
+                      match: match,
+                      currentUserId: currentUserId,
+                      lastRejection: rejection,
+                      financial: financial,
+                      // The server rolls the die and moves the token
+                      // (ADR-030); the app only asks.
+                      onRoll: () =>
+                          widget.matchController.submitMove({'action': 'roll'}),
+                      onMoveToken: (token) => widget.matchController.submitMove(
+                        {'action': 'move', 'token': token},
+                      ),
                       onExit: () => context.go('/account'),
                       onResign: widget.matchController.resign,
                       onDispute: (reason) async {

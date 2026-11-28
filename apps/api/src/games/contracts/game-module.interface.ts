@@ -74,6 +74,18 @@ export interface GameModule<TState = unknown, TMove = unknown> {
    * game with no hidden information omits it and the state is shown as is.
    */
   viewStateFor?(state: TState, viewerUserId: string | null): unknown;
+
+  /**
+   * Multi-player elimination (ADR-030). A game that implements both hooks
+   * has a resignation, turn timeout or qualifying disconnect *eliminate* that
+   * player instead of ending the match: the platform calls `eliminatePlayer`
+   * and play continues until the game reports a result (the last player
+   * standing). A game without them keeps the two-player behaviour, where any
+   * of those ends the match for the opponent.
+   */
+  activePlayerIds?(state: TState): string[];
+  /** Returns the state unchanged if `userId` is not an active player. */
+  eliminatePlayer?(state: TState, userId: string): TState;
 }
 
 /** DI token for the multi-provider array of registered `GameModule`s. */

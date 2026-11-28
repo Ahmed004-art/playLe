@@ -345,6 +345,12 @@ this repository.
   up to five sudden-death pairs. The hidden cup is withheld through the same
   per-player state view. Seeded **disabled**. See
   [ADR-029](docs/decisions/ADR-029-find-the-marble-game-module.md).
+- **Ludo** (game milestone after Find the Marble): the seventh game and the
+  first for 2, 3 or 4 players, with player-count matchmaking and optional
+  multi-player elimination (resign, timeout or disconnect removes one player;
+  the last standing wins). Only first place is paid, through the unchanged 10%
+  settlement. Seeded **disabled**. See
+  [ADR-030](docs/decisions/ADR-030-ludo-and-multiplayer-elimination.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

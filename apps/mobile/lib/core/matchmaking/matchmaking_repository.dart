@@ -24,7 +24,14 @@ abstract class MatchmakingRepository {
   /// from Phase 4. Only players who requested the identical stake
   /// amount+currency are ever paired together (see
   /// docs/decisions/ADR-016-match-financial-architecture.md).
-  Future<MatchmakingJoinResult> join(String gameId, {MatchStakeRequest? stake});
+  ///
+  /// [playerCount] is only sent for a game playable by several counts
+  /// (ADR-030); only players who asked for the same count are matched.
+  Future<MatchmakingJoinResult> join(
+    String gameId, {
+    MatchStakeRequest? stake,
+    int? playerCount,
+  });
   Future<void> leave(String gameId);
 }
 
@@ -37,10 +44,15 @@ class HttpMatchmakingRepository implements MatchmakingRepository {
   Future<MatchmakingJoinResult> join(
     String gameId, {
     MatchStakeRequest? stake,
+    int? playerCount,
   }) async {
     final response = await apiClient.post<Map<String, dynamic>>(
       '/matchmaking/join',
-      data: {'gameId': gameId, if (stake != null) 'stake': stake.toJson()},
+      data: {
+        'gameId': gameId,
+        if (stake != null) 'stake': stake.toJson(),
+        'playerCount': ?playerCount,
+      },
     );
     return MatchmakingJoinResult.fromJson(response.data!);
   }

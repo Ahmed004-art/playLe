@@ -81,7 +81,8 @@ class _GamesCatalogScreenState extends State<GamesCatalogScreen> {
                             displayName: game.displayName,
                             description: game.description,
                             onTap: () => context.push(
-                              '/games/${game.id}?name=${Uri.encodeQueryComponent(game.displayName)}',
+                              '/games/${game.id}?name=${Uri.encodeQueryComponent(game.displayName)}'
+                              '&min=${game.minPlayers}&max=${game.maxPlayers}',
                             ),
                           );
                         },

@@ -235,7 +235,7 @@ strings of minor units, same convention as Phase 3.
 
 | Endpoint | Notes |
 |---|---|
-| `POST /api/v1/matchmaking/join` | `{ gameId, stake?: { amountMinor, currency } }`. Only players requesting the identical stake are ever paired. |
+| `POST /api/v1/matchmaking/join` | `{ gameId, stake?: { amountMinor, currency }, playerCount? }`. Only players requesting the identical stake are ever paired. `playerCount` (2-4, ADR-030) applies to a game playable by several counts, such as Ludo; it defaults to the game's minimum, must lie within the game's range (400 otherwise), and only players who asked for the same count are matched. |
 | `POST /api/v1/challenges` | `{ gameId, opponentUserId, stake?: { amountMinor, currency } }`. The stake is immutable once set — accepting commits to exactly this amount. |
 | `POST /api/v1/matches/:id/stake/confirm` | Holds the caller's stake for a `WAITING` financially-backed match. The match becomes `ACTIVE` once every player has confirmed. Idempotent and concurrency-safe. |
 | `GET /api/v1/matches/:id/financial` | The match's `MatchStake` and `Settlement` (both `null` for free play). `404` for a non-participant. |

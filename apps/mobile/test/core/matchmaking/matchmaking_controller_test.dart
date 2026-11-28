@@ -98,6 +98,32 @@ void main() {
       expect(repo.lastStakeRequested?.amountMinor, '1000');
     });
 
+    test('passes a chosen player count to the repository', () async {
+      final repo = FakeMatchmakingRepository();
+      final controller = MatchmakingController(
+        repo,
+        WebSocketClient(config: _testConfig),
+        _fakeRealtime(),
+      );
+
+      await controller.join('ludo', playerCount: 4);
+
+      expect(repo.lastPlayerCount, 4);
+    });
+
+    test('sends no player count unless one is chosen', () async {
+      final repo = FakeMatchmakingRepository();
+      final controller = MatchmakingController(
+        repo,
+        WebSocketClient(config: _testConfig),
+        _fakeRealtime(),
+      );
+
+      await controller.join('tic_tac_toe');
+
+      expect(repo.lastPlayerCount, isNull);
+    });
+
     test('join omits the stake (free play) when none is given', () async {
       final repo = FakeMatchmakingRepository();
       final controller = MatchmakingController(
