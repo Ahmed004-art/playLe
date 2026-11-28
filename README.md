@@ -335,6 +335,11 @@ this repository.
   the first with hidden information (the goalkeeper's choice), through a new
   optional per-player state view. Seeded **disabled**. See
   [ADR-027](docs/decisions/ADR-027-penalty-shootout-game-module.md).
+- **Ice Hockey** (game milestone after Penalty Shootout): the fifth game, a
+  turn-based attack/defend duel - five lanes against a goalie covering two,
+  three periods of four attacks, then overtime pairs. The goalie's position is
+  hidden through the same per-player state view. Seeded **disabled**. See
+  [ADR-028](docs/decisions/ADR-028-ice-hockey-game-module.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

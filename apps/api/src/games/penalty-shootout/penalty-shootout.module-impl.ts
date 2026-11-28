@@ -15,9 +15,12 @@ import {
   type PenaltyShootoutState,
   type PenaltyShootoutView,
 } from './penalty-shootout.types.js';
+import { alternatingAttemptsOutcome } from '../shared/alternating-attempts.js';
 
-const REGULATION_KICKS = REGULATION_KICKS_EACH * 2;
-const MAX_KICKS = REGULATION_KICKS + MAX_SUDDEN_DEATH_PAIRS * 2;
+const SHOOTOUT_RULES = {
+  regulationEach: REGULATION_KICKS_EACH,
+  maxExtraPairs: MAX_SUDDEN_DEATH_PAIRS,
+};
 
 /**
  * Penalty Shootout (ADR-027). Each kick takes two turns on the existing
@@ -125,38 +128,13 @@ export class PenaltyShootoutModule implements GameModule<
       kicks,
       goals,
       pendingDive: null,
-      ...this.outcome(state.playerOrder, kicks.length, goals),
+      ...alternatingAttemptsOutcome(
+        SHOOTOUT_RULES,
+        state.playerOrder,
+        kicks.length,
+        goals,
+      ),
     };
-  }
-
-  /** Whether the shootout is decided after `kicksTaken` kicks. */
-  private outcome(
-    playerOrder: [string, string],
-    kicksTaken: number,
-    goals: [number, number],
-  ): { winnerUserId: string | null; isDraw: boolean } {
-    if (kicksTaken <= REGULATION_KICKS) {
-      // A side wins once the other cannot catch up with its kicks left.
-      const takenBy = [Math.ceil(kicksTaken / 2), Math.floor(kicksTaken / 2)];
-      const left = takenBy.map((taken) => REGULATION_KICKS_EACH - taken);
-      if (goals[0] > goals[1] + left[1]) {
-        return { winnerUserId: playerOrder[0], isDraw: false };
-      }
-      if (goals[1] > goals[0] + left[0]) {
-        return { winnerUserId: playerOrder[1], isDraw: false };
-      }
-      return { winnerUserId: null, isDraw: false };
-    }
-
-    // Sudden death: decided only once a pair is complete.
-    if (kicksTaken % 2 !== 0) return { winnerUserId: null, isDraw: false };
-    if (goals[0] !== goals[1]) {
-      return {
-        winnerUserId: goals[0] > goals[1] ? playerOrder[0] : playerOrder[1],
-        isDraw: false,
-      };
-    }
-    return { winnerUserId: null, isDraw: kicksTaken >= MAX_KICKS };
   }
 
   isFinished(state: PenaltyShootoutState): boolean {

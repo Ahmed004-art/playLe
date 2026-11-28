@@ -8,6 +8,7 @@ import { CheckersModule } from './checkers/checkers.module-impl.js';
 import { DiceModule } from './dice/dice.module-impl.js';
 import { CryptoDiceRng, DICE_RNG } from './dice/dice-rng.js';
 import { PenaltyShootoutModule } from './penalty-shootout/penalty-shootout.module-impl.js';
+import { IceHockeyModule } from './ice-hockey/ice-hockey.module-impl.js';
 import { AuthModule } from '../auth/auth.module.js';
 
 /**
@@ -25,6 +26,7 @@ import { AuthModule } from '../auth/auth.module.js';
     { provide: DICE_RNG, useClass: CryptoDiceRng },
     DiceModule,
     PenaltyShootoutModule,
+    IceHockeyModule,
     {
       provide: GAME_MODULES,
       inject: [
@@ -32,13 +34,15 @@ import { AuthModule } from '../auth/auth.module.js';
         CheckersModule,
         DiceModule,
         PenaltyShootoutModule,
+        IceHockeyModule,
       ],
       useFactory: (
         ticTacToe: TicTacToeModule,
         checkers: CheckersModule,
         dice: DiceModule,
         penaltyShootout: PenaltyShootoutModule,
-      ) => [ticTacToe, checkers, dice, penaltyShootout],
+        iceHockey: IceHockeyModule,
+      ) => [ticTacToe, checkers, dice, penaltyShootout, iceHockey],
     },
     GameRegistry,
   ],
