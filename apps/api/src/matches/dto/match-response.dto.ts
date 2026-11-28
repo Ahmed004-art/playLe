@@ -55,6 +55,8 @@ export class MatchResponseDto {
 export function toMatchResponse(
   match: Match & { players: MatchPlayer[] },
   capabilities: { supportsResignation: boolean; supportsDraws: boolean },
+  /** The state as this viewer may see it (`GameRegistry.viewState`). */
+  state: unknown = match.state,
 ): MatchResponseDto {
   return {
     id: match.id,
@@ -62,7 +64,7 @@ export function toMatchResponse(
     gameVersion: match.gameVersion,
     status: match.status,
     stateVersion: match.stateVersion,
-    state: match.state,
+    state,
     winnerUserId: match.winnerUserId,
     resultIsDraw: match.resultIsDraw,
     terminationReason: match.terminationReason,

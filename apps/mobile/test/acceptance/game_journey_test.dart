@@ -25,6 +25,7 @@ import 'package:playle_mobile/features/games/game_lobby_screen.dart';
 import 'package:playle_mobile/features/games/games_catalog_screen.dart';
 import 'package:playle_mobile/features/games/match_screen.dart';
 import 'package:playle_mobile/features/games/stake_confirm_screen.dart';
+import 'package:playle_mobile/features/penalty_shootout/penalty_screen.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_board.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_screen.dart';
 
@@ -59,6 +60,13 @@ const _games = [
     minPlayers: 2,
     maxPlayers: 2,
   ),
+  GameInfo(
+    id: 'penalty_shootout',
+    displayName: 'Penalty Shootout',
+    description: 'Five kicks each, then sudden death.',
+    minPlayers: 2,
+    maxPlayers: 2,
+  ),
 ];
 
 Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
@@ -85,6 +93,16 @@ Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
     'consecutiveTies': 0,
     'pendingRoll': null,
     'attempts': const [],
+    'winnerUserId': null,
+    'isDraw': false,
+  },
+  'penalty_shootout' => {
+    'playerOrder': ['user-1', 'user-2'],
+    'kicks': const [],
+    'goals': [0, 0],
+    'kickerUserId': 'user-1',
+    'keeperUserId': 'user-2',
+    'keeperHasChosen': false,
     'winnerUserId': null,
     'isDraw': false,
   },
@@ -230,7 +248,8 @@ void main() {
         final expected = switch (game.id) {
           'tic_tac_toe' => TicTacToeScreen,
           'checkers' => CheckersScreen,
-          _ => DiceScreen,
+          'dice' => DiceScreen,
+          _ => PenaltyShootoutScreen,
         };
         expect(find.byType(expected), findsOneWidget);
         expect(tester.takeException(), isNull);

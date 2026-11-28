@@ -93,6 +93,8 @@ function build({ statusUnderLock, activationCount = 1 }: Scenario) {
     emitter as never,
     {} as never,
     eligibilityService as never,
+    // Games without hidden information: the stored state is shown as is.
+    { viewState: (_gameId: string, state: unknown) => state } as never,
   );
   return { service, tx, ledgerService, emitter };
 }

@@ -11,6 +11,7 @@ import '../../core/widgets/error_retry_view.dart';
 import '../../core/widgets/loading_view.dart';
 import '../checkers/checkers_screen.dart';
 import '../dice/dice_screen.dart';
+import '../penalty_shootout/penalty_screen.dart';
 import '../tic_tac_toe/tic_tac_toe_screen.dart';
 import 'stake_confirm_screen.dart';
 
@@ -143,6 +144,24 @@ class _MatchScreenState extends State<MatchScreen> {
                       lastRejection: rejection,
                       financial: financial,
                       onRoll: _rollDice,
+                      onExit: () => context.go('/account'),
+                      onResign: widget.matchController.resign,
+                      onDispute: (reason) async {
+                        await widget.disputesController.create(
+                          match.id,
+                          reason,
+                        );
+                      },
+                    ),
+                    'penalty_shootout' => PenaltyShootoutScreen(
+                      match: match,
+                      currentUserId: currentUserId,
+                      lastRejection: rejection,
+                      financial: financial,
+                      // Only the direction: the server knows each player's
+                      // role and keeps the goalkeeper's choice hidden.
+                      onChoose: (direction) => widget.matchController
+                          .submitMove({'direction': direction}),
                       onExit: () => context.go('/account'),
                       onResign: widget.matchController.resign,
                       onDispute: (reason) async {

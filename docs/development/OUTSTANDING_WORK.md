@@ -796,3 +796,9 @@ domain with `api.` and `admin.` subdomains, Live Monime credentials and webhook,
 a log alert on `PAYMENT ALERT`, Monime's written approval, legal documents, and
 the Live activation decision. Monime Test mode does not support payouts, so the
 first payout verification is a small Live one.
+
+### 34. Penalty Shootout launch is not authorized - owner decision
+**Status**: Implemented and seeded disabled (ADR-027). Enabling it
+(`UPDATE "games" SET "enabled" = true WHERE "id" = 'penalty_shootout'`), and
+any real-money use, is the owner's decision. Not verified on a physical
+device. **Owner**: project owner.
