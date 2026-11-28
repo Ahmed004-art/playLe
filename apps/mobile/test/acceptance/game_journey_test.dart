@@ -25,6 +25,7 @@ import 'package:playle_mobile/features/games/game_lobby_screen.dart';
 import 'package:playle_mobile/features/games/games_catalog_screen.dart';
 import 'package:playle_mobile/features/games/match_screen.dart';
 import 'package:playle_mobile/features/games/stake_confirm_screen.dart';
+import 'package:playle_mobile/features/ice_hockey/ice_hockey_screen.dart';
 import 'package:playle_mobile/features/penalty_shootout/penalty_screen.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_board.dart';
 import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_screen.dart';
@@ -67,6 +68,13 @@ const _games = [
     minPlayers: 2,
     maxPlayers: 2,
   ),
+  GameInfo(
+    id: 'ice_hockey',
+    displayName: 'Ice Hockey',
+    description: 'Three periods of attack and defence.',
+    minPlayers: 2,
+    maxPlayers: 2,
+  ),
 ];
 
 Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
@@ -103,6 +111,18 @@ Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
     'kickerUserId': 'user-1',
     'keeperUserId': 'user-2',
     'keeperHasChosen': false,
+    'winnerUserId': null,
+    'isDraw': false,
+  },
+  'ice_hockey' => {
+    'playerOrder': ['user-1', 'user-2'],
+    'attacks': const [],
+    'goals': [0, 0],
+    'attackerUserId': 'user-1',
+    'defenderUserId': 'user-2',
+    'defenderHasChosen': false,
+    'period': 1,
+    'inOvertime': false,
     'winnerUserId': null,
     'isDraw': false,
   },
@@ -249,7 +269,8 @@ void main() {
           'tic_tac_toe' => TicTacToeScreen,
           'checkers' => CheckersScreen,
           'dice' => DiceScreen,
-          _ => PenaltyShootoutScreen,
+          'penalty_shootout' => PenaltyShootoutScreen,
+          _ => IceHockeyScreen,
         };
         expect(find.byType(expected), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -387,7 +408,15 @@ void main() {
         expect(tester.takeException(), isNull);
         for (final game in _games) {
           final name = find.text(game.displayName);
+          // The catalog builds lazily: at large text a later card is not
+          // built until scrolled to.
+          await tester.scrollUntilVisible(
+            name,
+            100,
+            scrollable: find.byType(Scrollable).first,
+          );
           await tester.ensureVisible(name);
+          await tester.pumpAndSettle();
           expect(name.hitTestable(), findsOneWidget);
         }
       });

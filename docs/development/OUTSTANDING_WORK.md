@@ -802,3 +802,9 @@ first payout verification is a small Live one.
 (`UPDATE "games" SET "enabled" = true WHERE "id" = 'penalty_shootout'`), and
 any real-money use, is the owner's decision. Not verified on a physical
 device. **Owner**: project owner.
+
+### 35. Ice Hockey launch is not authorized - owner decision
+**Status**: Implemented and seeded disabled (ADR-028). Enabling it
+(`UPDATE "games" SET "enabled" = true WHERE "id" = 'ice_hockey'`), and any
+real-money use, is the owner's decision. Not verified on a physical device.
+**Owner**: project owner.
