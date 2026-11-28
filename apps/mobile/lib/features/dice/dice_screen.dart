@@ -122,184 +122,206 @@ class _DiceScreenState extends State<DiceScreen> {
             horizontal: AppSpacing.xl,
             vertical: AppSpacing.lg,
           ),
-          child: Column(
-            children: [
-              MatchStatusBar(
-                // Icon only: the shared status bar also has to fit the turn
-                // text and the countdown, so anything wider overflows on
-                // narrow phones. The rule hint lives under the round label.
-                leading: const Icon(
-                  Icons.casino_outlined,
-                  size: 18,
-                  semanticLabel: 'Dice',
+          // Once the match is over the result banner joins the page; it then
+          // scrolls rather than overflowing, with the final rolls at a fixed
+          // height (see _stageSlot).
+          child: _scrollIfFinished(
+            finished: finished,
+            child: Column(
+              children: [
+                MatchStatusBar(
+                  // Icon only: the shared status bar also has to fit the turn
+                  // text and the countdown, so anything wider overflows on
+                  // narrow phones. The rule hint lives under the round label.
+                  leading: const Icon(
+                    Icons.casino_outlined,
+                    size: 18,
+                    semanticLabel: 'Dice',
+                  ),
+                  opponentConnected: opponent.connected,
+                  isMyTurn: isMyTurn,
+                  finished: finished,
+                  turnDeadlineAt: match.turnDeadlineAt,
                 ),
-                opponentConnected: opponent.connected,
-                isMyTurn: isMyTurn,
-                finished: finished,
-                turnDeadlineAt: match.turnDeadlineAt,
-              ),
-              if (widget.financial.isFinanciallyBacked) ...[
-                const SizedBox(height: AppSpacing.sm),
-                MatchStakeStatusBar(stake: widget.financial.stake!),
-              ],
-              if (!finished)
-                MatchActionBar(
-                  supportsResignation: match.supportsResignation,
-                  supportsDraws: match.supportsDraws,
-                  busy: _submitting,
-                  onResign: _handleResign,
-                  onOfferDraw: () {},
-                ),
-              const SizedBox(height: AppSpacing.lg),
-              Expanded(
-                // The roll rows are the one thing a player must always see,
-                // so on a short screen the dice shrink a little before the
-                // content ever has to scroll.
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    // Two tiers of squeeze: tight (smaller dice), then very
-                    // tight (smaller still, tighter rows, no rule hint).
-                    final tight = constraints.maxHeight < 340;
-                    final veryTight = constraints.maxHeight < 280;
-                    final dieSize = veryTight ? 44.0 : (tight ? 48.0 : 60.0);
-                    return SingleChildScrollView(
-                      child: Column(
-                        children: [
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: AppSpacing.md,
-                            children: [
-                              Text(
-                                'Round ${state.round}',
-                                key: const ValueKey('round-label'),
-                                style: textTheme.titleMedium,
-                              ),
-                              if (!veryTight)
+                if (widget.financial.isFinanciallyBacked) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  MatchStakeStatusBar(stake: widget.financial.stake!),
+                ],
+                if (!finished)
+                  MatchActionBar(
+                    supportsResignation: match.supportsResignation,
+                    supportsDraws: match.supportsDraws,
+                    busy: _submitting,
+                    onResign: _handleResign,
+                    onOfferDraw: () {},
+                  ),
+                const SizedBox(height: AppSpacing.lg),
+                _stageSlot(
+                  finished: finished,
+                  // The roll rows are the one thing a player must always see,
+                  // so on a short screen the dice shrink a little before the
+                  // content ever has to scroll.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Two tiers of squeeze: tight (smaller dice), then very
+                      // tight (smaller still, tighter rows, no rule hint).
+                      final tight = constraints.maxHeight < 340;
+                      final veryTight = constraints.maxHeight < 280;
+                      final dieSize = veryTight ? 44.0 : (tight ? 48.0 : 60.0);
+                      return SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: AppSpacing.md,
+                              children: [
                                 Text(
-                                  'First to win 2 rounds',
-                                  key: const ValueKey('rules-hint'),
+                                  'Round ${state.round}',
+                                  key: const ValueKey('round-label'),
+                                  style: textTheme.titleMedium,
+                                ),
+                                if (!veryTight)
+                                  Text(
+                                    'First to win 2 rounds',
+                                    key: const ValueKey('rules-hint'),
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: AppColors.onSurfaceMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (!finished && state.consecutiveTies > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.xs,
+                                ),
+                                child: Text(
+                                  'Tie ${state.consecutiveTies} of 3. '
+                                  'Three in a row ends the match in a draw.',
+                                  key: const ValueKey('tie-note'),
+                                  textAlign: TextAlign.center,
                                   style: textTheme.bodySmall?.copyWith(
-                                    color: AppColors.onSurfaceMuted,
+                                    color: AppColors.kingAccent,
                                   ),
                                 ),
-                            ],
-                          ),
-                          if (!finished && state.consecutiveTies > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: AppSpacing.xs,
                               ),
-                              child: Text(
-                                'Tie ${state.consecutiveTies} of 3. '
-                                'Three in a row ends the match in a draw.',
-                                key: const ValueKey('tie-note'),
-                                textAlign: TextAlign.center,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: AppColors.kingAccent,
+                            const SizedBox(height: AppSpacing.md),
+                            DiceRollRow(
+                              key: DiceKeys.theirsRow,
+                              label: 'Opponent',
+                              roll: stage.theirs,
+                              keyPrefix: 'theirs',
+                              animate: animate,
+                              active: !finished && !isMyTurn,
+                              emphasis: stage.theirsEmphasis,
+                              dieSize: dieSize,
+                              compact: veryTight,
+                              wins: state.winsFor(opponent.userId),
+                              pipColor: AppColors.pieceP2,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            DiceRollRow(
+                              key: DiceKeys.mineRow,
+                              label: 'You',
+                              roll: stage.mine,
+                              keyPrefix: 'mine',
+                              animate: animate,
+                              active: isMyTurn,
+                              emphasis: stage.mineEmphasis,
+                              dieSize: dieSize,
+                              compact: veryTight,
+                              wins: state.winsFor(me),
+                              pipColor: AppColors.pieceP1,
+                            ),
+                            // Hidden once the match is over: the final result
+                            // banner below says it, and a leftover round
+                            // caption (e.g. "You won round 1!" after a
+                            // resignation) would contradict it.
+                            if (!finished && stage.caption != null)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.md,
+                                ),
+                                child: Text(
+                                  stage.caption!,
+                                  key: const ValueKey('stage-caption'),
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.bodyMedium,
                                 ),
                               ),
-                            ),
-                          const SizedBox(height: AppSpacing.md),
-                          DiceRollRow(
-                            key: DiceKeys.theirsRow,
-                            label: 'Opponent',
-                            roll: stage.theirs,
-                            keyPrefix: 'theirs',
-                            animate: animate,
-                            active: !finished && !isMyTurn,
-                            emphasis: stage.theirsEmphasis,
-                            dieSize: dieSize,
-                            compact: veryTight,
-                            wins: state.winsFor(opponent.userId),
-                            pipColor: AppColors.pieceP2,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          DiceRollRow(
-                            key: DiceKeys.mineRow,
-                            label: 'You',
-                            roll: stage.mine,
-                            keyPrefix: 'mine',
-                            animate: animate,
-                            active: isMyTurn,
-                            emphasis: stage.mineEmphasis,
-                            dieSize: dieSize,
-                            compact: veryTight,
-                            wins: state.winsFor(me),
-                            pipColor: AppColors.pieceP1,
-                          ),
-                          // Hidden once the match is over: the final result
-                          // banner below says it, and a leftover round
-                          // caption (e.g. "You won round 1!" after a
-                          // resignation) would contradict it.
-                          if (!finished && stage.caption != null)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: AppSpacing.md,
-                              ),
-                              child: Text(
-                                stage.caption!,
-                                key: const ValueKey('stage-caption'),
-                                textAlign: TextAlign.center,
-                                style: textTheme.bodyMedium,
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (widget.lastRejection != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: Text(
-                    widget.lastRejection!,
-                    key: const ValueKey('rejection'),
-                    style: const TextStyle(color: AppColors.error),
-                    textAlign: TextAlign.center,
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
-              if (!finished)
-                _RollButton(
-                  enabled: isMyTurn && !_submitting,
-                  busy: _submitting,
-                  isMyTurn: isMyTurn,
-                  onPressed: _handleRoll,
-                ),
-              if (finished) ...[
-                if (note != null)
+                const SizedBox(height: AppSpacing.md),
+                if (widget.lastRejection != null)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
                     child: Text(
-                      note,
-                      key: const ValueKey('outcome-note'),
+                      widget.lastRejection!,
+                      key: const ValueKey('rejection'),
+                      style: const TextStyle(color: AppColors.error),
                       textAlign: TextAlign.center,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: AppColors.onSurfaceMuted,
-                      ),
                     ),
                   ),
-                widget.financial.settlement != null
-                    ? FinancialResultBanner(
-                        currentUserId: me,
-                        settlement: widget.financial.settlement!,
-                        onExit: widget.onExit,
-                        onDispute: widget.onDispute,
-                      )
-                    : MatchResultBanner(
-                        won: match.winnerUserId == me,
-                        isDraw: match.resultIsDraw,
-                        onExit: widget.onExit,
+                if (!finished)
+                  _RollButton(
+                    enabled: isMyTurn && !_submitting,
+                    busy: _submitting,
+                    isMyTurn: isMyTurn,
+                    onPressed: _handleRoll,
+                  ),
+                if (finished) ...[
+                  if (note != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: Text(
+                        note,
+                        key: const ValueKey('outcome-note'),
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: AppColors.onSurfaceMuted,
+                        ),
                       ),
+                    ),
+                  widget.financial.settlement != null
+                      ? FinancialResultBanner(
+                          currentUserId: me,
+                          settlement: widget.financial.settlement!,
+                          onExit: widget.onExit,
+                          onDispute: widget.onDispute,
+                        )
+                      : MatchResultBanner(
+                          won: match.winnerUserId == me,
+                          isDraw: match.resultIsDraw,
+                          onExit: widget.onExit,
+                        ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// In play the rolls take the height left over (shrinking the dice first);
+  /// once finished they get a fixed height so the page can scroll.
+  static Widget _stageSlot({required bool finished, required Widget child}) =>
+      finished
+      ? SizedBox(height: _finishedStageHeight, child: child)
+      : Expanded(child: child);
+
+  static Widget _scrollIfFinished({
+    required bool finished,
+    required Widget child,
+  }) => finished ? SingleChildScrollView(child: child) : child;
+
+  /// Enough for both roll rows at the "tight" dice size.
+  static const double _finishedStageHeight = 300;
 }
 
 /// Stable keys other code (and tests) can use to find the two roll rows.

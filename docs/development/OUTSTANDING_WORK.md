@@ -283,6 +283,11 @@ Medium for trust/regulatory perception; Low for correctness. **Owner**: a
 future phase, only if verifiability becomes a requirement.
 
 ### 22. Dice mobile UI has not been visually verified on a real device
+**Game & Device Acceptance (2026-11-28)**: automated coverage now spans every
+game screen on 7 device configurations at three text sizes, and four layout
+defects it found are fixed (see docs/development/GAME_DEVICE_ACCEPTANCE.md).
+**Still open**: no physical-device or emulator run; the checklist in that
+document is the owner's.
 **Status**: Open. **Evidence**: Phase 10 had no Flutter/Android tooling or
 device available; widget tests verify behavior (turn states, server-
 authoritative dice and results, reduced motion, small-screen layout) but
@@ -356,6 +361,11 @@ job and was CI-verified green only on `08eafbc`. Where the repo's older
 prose claimed local test passes, the reports say "claimed, not reproduced".
 
 ### 25. Shared match chrome may overflow on narrow screens — unverified on a device
+**Game & Device Acceptance (2026-11-28)**: automated coverage now spans every
+game screen on 7 device configurations at three text sizes, and four layout
+defects it found are fixed (see docs/development/GAME_DEVICE_ACCEPTANCE.md).
+**Still open**: no physical-device or emulator run; the checklist in that
+document is the owner's.
 **Status**: Open, pre-existing (not introduced by Phase 10). **Evidence**:
 running the Dice widget tests at a 390 px phone viewport with Flutter's
 test font (roughly twice as wide as a real font) produced `RenderFlex`

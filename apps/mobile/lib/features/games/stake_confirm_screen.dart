@@ -218,20 +218,30 @@ class _SummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
+      // The label takes the room the amount leaves; both wrap rather than
+      // overflow on a narrow phone or at a large text size.
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppColors.onSurfaceMuted),
+          Expanded(
+            flex: 3,
+            child: Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: AppColors.onSurfaceMuted),
+            ),
           ),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: emphasize ? AppColors.secondary : null,
-              fontWeight: emphasize ? FontWeight.bold : FontWeight.w600,
+          const SizedBox(width: 12),
+          Flexible(
+            flex: 2,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: emphasize ? AppColors.secondary : null,
+                fontWeight: emphasize ? FontWeight.bold : FontWeight.w600,
+              ),
             ),
           ),
         ],
