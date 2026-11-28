@@ -61,7 +61,8 @@ class UserIdPipe implements PipeTransform<string, string> {
 }
 
 function originOf(req: Request): RequestOrigin {
-  const header = req.headers['user-agent'];
+  // The same typing as AdminSessionController.requestMeta.
+  const header = req.headers['user-agent'] as string | string[] | undefined;
   return {
     ipAddress: req.ip,
     userAgent: Array.isArray(header) ? header[0] : header,
