@@ -1216,6 +1216,13 @@ enum AdminAuditAction {
   /// An admin `complete`/`fail` of a withdrawal refused because a payout
   /// request is in flight or its outcome is not established (H1, item 29).
   WITHDRAWAL_FINALIZE_REFUSED
+  /// Phase 14.2 (ADR-032): an admin suspended / reinstated a player, or
+  /// enabled / disabled a game. `targetType`/`targetId` name what was acted on
+  /// and `detail` holds the admin's mandatory reason.
+  USER_SUSPENDED
+  USER_REINSTATED
+  GAME_ENABLED
+  GAME_DISABLED
 }
 
 /// Append-only audit trail for admin-session and account-security
@@ -1232,6 +1239,12 @@ model AdminAuditLog {
   action  AdminAuditAction
   detail  String?
 
+  /// Phase 14.2 (ADR-032): what an admin action was taken on - `USER` (a user
+  /// id) or `GAME` (a game id). Plain values, not foreign keys, so the trail
+  /// survives whatever happens to the target later.
+  targetType String?
+  targetId   String?
+
   ipAddress String?
   userAgent String?
 
@@ -1239,5 +1252,7 @@ model AdminAuditLog {
 
   @@index([adminId])
   @@index([action])
+  @@index([targetType, targetId])
+  @@index([createdAt])
   @@map("admin_audit_logs")
 }

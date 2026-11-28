@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { AdminAuditAction } from '@prisma/client';
+import type { AdminAuditAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface AdminAuditMeta {
@@ -7,6 +7,9 @@ export interface AdminAuditMeta {
   detail?: string;
   ipAddress?: string;
   userAgent?: string;
+  /** Phase 14.2 (ADR-032): what the action was taken on. */
+  targetType?: 'USER' | 'GAME';
+  targetId?: string;
 }
 
 /**
@@ -24,13 +27,28 @@ export class AdminAuditService {
     action: AdminAuditAction,
     meta: AdminAuditMeta = {},
   ): Promise<void> {
-    await this.prisma.adminAuditLog.create({
+    await this.recordWith(this.prisma, action, meta);
+  }
+
+  /**
+   * The same entry, written through `client` - pass a transaction client to
+   * make the audit entry part of the action it records, so the two commit or
+   * roll back together (Phase 14.2 moderation actions, ADR-032).
+   */
+  async recordWith(
+    client: Pick<Prisma.TransactionClient, 'adminAuditLog'>,
+    action: AdminAuditAction,
+    meta: AdminAuditMeta = {},
+  ): Promise<void> {
+    await client.adminAuditLog.create({
       data: {
         action,
         adminId: meta.adminId,
         detail: meta.detail,
         ipAddress: meta.ipAddress,
         userAgent: meta.userAgent,
+        targetType: meta.targetType,
+        targetId: meta.targetId,
       },
     });
   }

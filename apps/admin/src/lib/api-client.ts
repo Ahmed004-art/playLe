@@ -16,6 +16,13 @@ import type {
   AdminResponsibleGamingRestriction,
   AdminResponsibleGamingUsage,
 } from './responsible-gaming-types';
+import type {
+  AdminAuditLogEntry,
+  AdminGame,
+  AdminUserDetail,
+  AdminUserSummary,
+  AuditLogFilters,
+} from './moderation-types';
 
 /**
  * API client abstraction. Admin UI code calls functions from this module
@@ -263,4 +270,59 @@ export function fetchResponsibleGamingUsage(userId: string): Promise<AdminRespon
   return request<AdminResponsibleGamingUsage>(
     `/admin/responsible-gaming/${encodeURIComponent(userId)}/usage`,
   );
+}
+
+// --- User management, game availability and the audit log (Phase 14.2) ---
+// Every permission is enforced by the API; these only call it. Suspension and
+// reinstatement never change balances, financial records or match results.
+
+export function searchUsers(
+  params: { q?: string; status?: string; role?: string; cursor?: string } = {},
+): Promise<CursorPage<AdminUserSummary>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) query.set(key, value);
+  }
+  const qs = query.toString();
+  return request<CursorPage<AdminUserSummary>>(`/admin/users${qs ? `?${qs}` : ''}`);
+}
+
+export function fetchUserDetail(id: string): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`);
+}
+
+export function suspendUser(id: string, reason: string): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}/suspend`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function reinstateUser(id: string, reason: string): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}/reinstate`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function listAdminGames(): Promise<AdminGame[]> {
+  return request<AdminGame[]>('/admin/games');
+}
+
+export function setGameEnabled(id: string, enabled: boolean, reason: string): Promise<AdminGame> {
+  return request<AdminGame>(
+    `/admin/games/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`,
+    { method: 'POST', body: JSON.stringify({ reason }) },
+  );
+}
+
+export function listAuditLog(
+  filters: AuditLogFilters = {},
+): Promise<CursorPage<AdminAuditLogEntry>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) query.set(key, value);
+  }
+  const qs = query.toString();
+  return request<CursorPage<AdminAuditLogEntry>>(`/admin/audit-logs${qs ? `?${qs}` : ''}`);
 }

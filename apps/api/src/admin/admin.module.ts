@@ -16,6 +16,15 @@ import { GamesModule } from '../games/games.module.js';
 import { DisputesModule } from '../disputes/disputes.module.js';
 import { SettlementModule } from '../settlement/settlement.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
+import { AuditModule } from '../audit/audit.module.js';
+import { MatchmakingModule } from '../matchmaking/matchmaking.module.js';
+import { RealtimeModule } from '../realtime/realtime.module.js';
+import {
+  AdminAuditLogController,
+  AdminGamesController,
+  AdminUsersController,
+} from './admin-moderation.controller.js';
+import { AdminModerationService } from './admin-moderation.service.js';
 
 @Module({
   imports: [
@@ -30,6 +39,9 @@ import { PaymentsModule } from '../payments/payments.module.js';
     DisputesModule,
     SettlementModule,
     PaymentsModule,
+    AuditModule,
+    MatchmakingModule,
+    RealtimeModule,
   ],
   controllers: [
     AdminFinanceController,
@@ -37,7 +49,10 @@ import { PaymentsModule } from '../payments/payments.module.js';
     AdminDisputesController,
     AdminReconciliationController,
     AdminPaymentReconciliationController,
+    AdminUsersController,
+    AdminGamesController,
+    AdminAuditLogController,
   ],
-  providers: [AdminFinanceService],
+  providers: [AdminFinanceService, AdminModerationService],
 })
 export class AdminModule {}
