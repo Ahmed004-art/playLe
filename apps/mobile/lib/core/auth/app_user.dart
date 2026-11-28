@@ -10,6 +10,7 @@ class AppUser {
     this.phoneNumber,
     this.displayName,
     this.avatarUrl,
+    this.avatarKey,
     this.emailVerifiedAt,
     this.phoneVerifiedAt,
   });
@@ -24,6 +25,7 @@ class AppUser {
       phoneNumber: json['phoneNumber'] as String?,
       displayName: json['displayName'] as String?,
       avatarUrl: json['avatarUrl'] as String?,
+      avatarKey: json['avatarKey'] as String?,
       emailVerifiedAt: json['emailVerifiedAt'] == null
           ? null
           : DateTime.parse(json['emailVerifiedAt'] as String),
@@ -41,6 +43,9 @@ class AppUser {
   final String? phoneNumber;
   final String? displayName;
   final String? avatarUrl;
+
+  /// A preset avatar key (ADR-031), or `null`.
+  final String? avatarKey;
   final DateTime? emailVerifiedAt;
   final DateTime? phoneVerifiedAt;
 

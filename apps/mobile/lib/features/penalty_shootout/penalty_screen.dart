@@ -112,6 +112,7 @@ class _PenaltyShootoutScreenState extends State<PenaltyShootoutScreen> {
                   semanticLabel: 'Penalty Shootout',
                 ),
                 opponentConnected: opponent.connected,
+                opponentName: opponent.label,
                 isMyTurn: isMyTurn,
                 finished: finished,
                 turnDeadlineAt: match.turnDeadlineAt,
@@ -129,7 +130,12 @@ class _PenaltyShootoutScreenState extends State<PenaltyShootoutScreen> {
                   onOfferDraw: () {},
                 ),
               const SizedBox(height: AppSpacing.md),
-              _Scoreboard(view: view, me: me, opponent: opponent.userId),
+              _Scoreboard(
+                view: view,
+                me: me,
+                opponent: opponent.userId,
+                opponentName: opponent.label ?? 'Opponent',
+              ),
               if (!finished) ...[
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -240,11 +246,13 @@ class _Scoreboard extends StatelessWidget {
     required this.view,
     required this.me,
     required this.opponent,
+    required this.opponentName,
   });
 
   final PenaltyShootoutView view;
   final String me;
   final String opponent;
+  final String opponentName;
 
   @override
   Widget build(BuildContext context) {
@@ -252,7 +260,7 @@ class _Scoreboard extends StatelessWidget {
     return Column(
       children: [
         Text(
-          'You ${view.goalsFor(me)} - ${view.goalsFor(opponent)} Opponent',
+          'You ${view.goalsFor(me)} - ${view.goalsFor(opponent)} $opponentName',
           key: PenaltyKeys.score,
           textAlign: TextAlign.center,
           style: textTheme.headlineSmall,
@@ -261,7 +269,7 @@ class _Scoreboard extends StatelessWidget {
         _KickMarks(label: 'You', kicks: view.kicksBy(me), userId: me),
         const SizedBox(height: AppSpacing.xs),
         _KickMarks(
-          label: 'Opponent',
+          label: opponentName,
           kicks: view.kicksBy(opponent),
           userId: opponent,
         ),
@@ -298,7 +306,13 @@ class _KickMarks extends StatelessWidget {
       children: [
         SizedBox(
           width: 72,
-          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          // A player's name can be long (ADR-031): one line, shortened.
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         for (final kick in kicks)
           Icon(

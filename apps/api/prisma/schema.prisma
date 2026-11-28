@@ -43,6 +43,9 @@ model User {
   username    String  @unique
   displayName String?
   avatarUrl   String?
+  /// A preset avatar key (Phase 14.1 - ADR-031); see `AVATAR_PRESETS`.
+  /// `avatarUrl` stays unused: there are no uploaded images.
+  avatarKey   String?
 
   passwordHash String
 

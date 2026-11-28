@@ -139,6 +139,7 @@ class _DiceScreenState extends State<DiceScreen> {
                     semanticLabel: 'Dice',
                   ),
                   opponentConnected: opponent.connected,
+                  opponentName: opponent.label,
                   isMyTurn: isMyTurn,
                   finished: finished,
                   turnDeadlineAt: match.turnDeadlineAt,
@@ -209,7 +210,7 @@ class _DiceScreenState extends State<DiceScreen> {
                             const SizedBox(height: AppSpacing.md),
                             DiceRollRow(
                               key: DiceKeys.theirsRow,
-                              label: 'Opponent',
+                              label: opponent.label ?? 'Opponent',
                               roll: stage.theirs,
                               keyPrefix: 'theirs',
                               animate: animate,

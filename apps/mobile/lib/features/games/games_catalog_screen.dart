@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/games/game_icons.dart';
 import '../../core/games/games_controller.dart';
 import '../../core/theme/app_colors.dart';
 
@@ -78,6 +79,7 @@ class _GamesCatalogScreenState extends State<GamesCatalogScreen> {
                         itemBuilder: (context, index) {
                           final game = games[index];
                           return _GameCard(
+                            icon: gameIconFor(game.iconKey ?? game.id),
                             displayName: game.displayName,
                             description: game.description,
                             onTap: () => context.push(
@@ -97,11 +99,13 @@ class _GamesCatalogScreenState extends State<GamesCatalogScreen> {
 
 class _GameCard extends StatelessWidget {
   const _GameCard({
+    required this.icon,
     required this.displayName,
     required this.description,
     required this.onTap,
   });
 
+  final IconData icon;
   final String displayName;
   final String description;
   final VoidCallback onTap;
@@ -137,7 +141,7 @@ class _GameCard extends StatelessWidget {
                   ),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(Icons.grid_3x3_rounded, color: Colors.white),
+                child: Icon(icon, color: Colors.white),
               ),
               const SizedBox(height: 16),
               Text(

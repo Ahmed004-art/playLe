@@ -11,6 +11,7 @@ import '../match/match_controller.dart';
 import '../matchmaking/matchmaking_controller.dart';
 import '../wallet/wallet_controller.dart';
 import '../../features/auth/account_screen.dart';
+import '../../features/auth/edit_profile_screen.dart';
 import '../../features/auth/forgot_password_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/mfa_challenge_screen.dart';
@@ -37,6 +38,7 @@ import '../network/websocket_client.dart';
 import '../realtime/realtime_connection_manager.dart';
 import '../social/friends_hub_controller.dart';
 import '../social/social_repository.dart';
+import '../profile/profile_repository.dart';
 
 const _publicRoutes = {'/', '/login', '/register', '/password-reset'};
 
@@ -117,6 +119,13 @@ GoRouter buildAppRouter(
         path: '/account',
         builder: (context, state) =>
             AccountScreen(authController: authController),
+      ),
+      GoRoute(
+        path: '/account/profile',
+        builder: (context, state) => EditProfileScreen(
+          authController: authController,
+          profileRepository: sl<ProfileRepository>(),
+        ),
       ),
       GoRoute(
         path: '/account/mfa',

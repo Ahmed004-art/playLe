@@ -4,6 +4,9 @@ class MatchPlayerInfo {
     required this.userId,
     required this.seat,
     required this.connected,
+    this.username,
+    this.displayName,
+    this.avatarKey,
   });
 
   factory MatchPlayerInfo.fromJson(Map<String, dynamic> json) {
@@ -11,12 +14,28 @@ class MatchPlayerInfo {
       userId: json['userId'] as String,
       seat: json['seat'] as int,
       connected: json['connected'] as bool,
+      username: json['username'] as String?,
+      displayName: json['displayName'] as String?,
+      avatarKey: json['avatarKey'] as String?,
     );
   }
 
   final String userId;
   final int seat;
   final bool connected;
+
+  /// Phase 14.1 (ADR-031). `null` when the server does not name this player
+  /// for the viewer (a block in either direction, or an inactive account).
+  final String? username;
+  final String? displayName;
+  final String? avatarKey;
+
+  /// The name to show, or `null` when the server gave none.
+  String? get label {
+    final name = displayName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return username;
+  }
 }
 
 /// Mirrors the API's `MatchResponseDto`. `state` is intentionally

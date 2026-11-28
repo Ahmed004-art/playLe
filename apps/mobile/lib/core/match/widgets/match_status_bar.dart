@@ -26,6 +26,7 @@ class MatchStatusBar extends StatefulWidget {
     required this.isMyTurn,
     required this.finished,
     this.turnDeadlineAt,
+    this.opponentName,
   });
 
   final Widget leading;
@@ -33,6 +34,9 @@ class MatchStatusBar extends StatefulWidget {
   final bool isMyTurn;
   final bool finished;
   final DateTime? turnDeadlineAt;
+
+  /// The opponent's name (Phase 14.1); "Opponent" when `null`.
+  final String? opponentName;
 
   @override
   State<MatchStatusBar> createState() => _MatchStatusBarState();
@@ -108,11 +112,11 @@ class _MatchStatusBarState extends State<MatchStatusBar> {
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: AppSpacing.sm,
-              children: const [
-                Icon(Icons.wifi_off, size: 16, color: AppColors.error),
+              children: [
+                const Icon(Icons.wifi_off, size: 16, color: AppColors.error),
                 Text(
-                  'Opponent disconnected',
-                  style: TextStyle(color: AppColors.error),
+                  '${widget.opponentName ?? 'Opponent'} disconnected',
+                  style: const TextStyle(color: AppColors.error),
                 ),
               ],
             )
@@ -123,7 +127,9 @@ class _MatchStatusBarState extends State<MatchStatusBar> {
               spacing: AppSpacing.sm,
               children: [
                 Text(
-                  widget.isMyTurn ? 'Your turn' : "Opponent's turn",
+                  widget.isMyTurn
+                      ? 'Your turn'
+                      : "${widget.opponentName ?? 'Opponent'}'s turn",
                   style: TextStyle(
                     color: widget.isMyTurn
                         ? AppColors.secondary

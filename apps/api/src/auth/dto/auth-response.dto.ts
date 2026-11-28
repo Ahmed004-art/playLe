@@ -9,6 +9,12 @@ export class UserResponseDto {
   @ApiProperty() username!: string;
   @ApiProperty({ nullable: true, type: String }) displayName!: string | null;
   @ApiProperty({ nullable: true, type: String }) avatarUrl!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'A preset avatar key (ADR-031), or null.',
+  })
+  avatarKey!: string | null;
   @ApiProperty({ enum: UserRole }) role!: UserRole;
   @ApiProperty({ enum: UserStatus }) status!: UserStatus;
   @ApiProperty() dateOfBirth!: Date;

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/player_avatar.dart';
 import 'verification_dialog.dart';
 
 /// The authenticated landing screen — a minimal hub linking out to
@@ -39,18 +40,12 @@ class AccountScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
+                  PlayerAvatar(
+                    name: user.displayName?.isNotEmpty == true
+                        ? user.displayName!
+                        : user.username,
+                    avatarKey: user.avatarKey,
                     radius: 36,
-                    backgroundColor: AppColors.surface,
-                    child: Text(
-                      user.username.isNotEmpty
-                          ? user.username[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -108,6 +103,11 @@ class AccountScreen extends StatelessWidget {
                   OutlinedButton(
                     onPressed: () => context.push('/players/${user.id}'),
                     child: const Text('My profile'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: () => context.push('/account/profile'),
+                    child: const Text('Edit profile'),
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton(

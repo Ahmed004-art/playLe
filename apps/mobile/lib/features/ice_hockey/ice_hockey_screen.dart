@@ -116,6 +116,7 @@ class _IceHockeyScreenState extends State<IceHockeyScreen> {
                   semanticLabel: 'Ice Hockey',
                 ),
                 opponentConnected: opponent.connected,
+                opponentName: opponent.label,
                 isMyTurn: isMyTurn,
                 finished: finished,
                 turnDeadlineAt: match.turnDeadlineAt,
@@ -133,7 +134,12 @@ class _IceHockeyScreenState extends State<IceHockeyScreen> {
                   onOfferDraw: () {},
                 ),
               const SizedBox(height: AppSpacing.md),
-              _Scoreboard(view: view, me: me, opponent: opponent.userId),
+              _Scoreboard(
+                view: view,
+                me: me,
+                opponent: opponent.userId,
+                opponentName: opponent.label ?? 'Opponent',
+              ),
               if (!finished) ...[
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -247,11 +253,13 @@ class _Scoreboard extends StatelessWidget {
     required this.view,
     required this.me,
     required this.opponent,
+    required this.opponentName,
   });
 
   final IceHockeyView view;
   final String me;
   final String opponent;
+  final String opponentName;
 
   @override
   Widget build(BuildContext context) {
@@ -259,7 +267,7 @@ class _Scoreboard extends StatelessWidget {
     return Column(
       children: [
         Text(
-          'You ${view.goalsFor(me)} - ${view.goalsFor(opponent)} Opponent',
+          'You ${view.goalsFor(me)} - ${view.goalsFor(opponent)} $opponentName',
           key: IceHockeyKeys.score,
           textAlign: TextAlign.center,
           style: textTheme.headlineSmall,
@@ -273,7 +281,7 @@ class _Scoreboard extends StatelessWidget {
         _AttackMarks(label: 'You', attacks: view.attacksBy(me), userId: me),
         const SizedBox(height: AppSpacing.xs),
         _AttackMarks(
-          label: 'Opponent',
+          label: opponentName,
           attacks: view.attacksBy(opponent),
           userId: opponent,
         ),
@@ -310,7 +318,13 @@ class _AttackMarks extends StatelessWidget {
       children: [
         SizedBox(
           width: 72,
-          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          // A player's name can be long (ADR-031): one line, shortened.
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         for (final attack in attacks)
           Icon(

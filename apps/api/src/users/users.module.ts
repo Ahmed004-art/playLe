@@ -17,6 +17,7 @@ import { BlocksModule } from '../blocks/blocks.module.js';
   imports: [forwardRef(() => AuthModule), forwardRef(() => BlocksModule)],
   controllers: [UsersController],
   providers: [UsersService, ProfilesService],
-  exports: [UsersService],
+  // ProfilesService: match responses label their players (ADR-031).
+  exports: [UsersService, ProfilesService],
 })
 export class UsersModule {}

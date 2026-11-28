@@ -19,7 +19,12 @@ import { Throttle } from '@nestjs/throttler';
 import type { User } from '@prisma/client';
 import { MatchesService } from './matches.service.js';
 import { SubmitCommandDto } from './dto/submit-command.dto.js';
-import { toMatchResponse, MatchResponseDto } from './dto/match-response.dto.js';
+import {
+  toMatchResponse,
+  MatchResponseDto,
+  type PlayerIdentity,
+} from './dto/match-response.dto.js';
+import { ProfilesService } from '../users/profiles.service.js';
 import { GameRegistry } from '../games/game-registry.service.js';
 import {
   toCommandResponse,
@@ -46,7 +51,24 @@ export class MatchesController {
     private readonly matchesService: MatchesService,
     private readonly matchStakesService: MatchStakesService,
     private readonly gameRegistry: GameRegistry,
+    private readonly profilesService: ProfilesService,
   ) {}
+
+  /**
+   * Names for the players of `matches`, as `viewerId` may see them (Phase
+   * 14.1 - ADR-031): one summaries query for the whole page, so the same
+   * block and account-status rules as `GET /users/summaries` apply.
+   */
+  private async identitiesFor(
+    viewerId: string,
+    matches: { players: { userId: string }[] }[],
+  ): Promise<Map<string, PlayerIdentity>> {
+    const ids = [
+      ...new Set(matches.flatMap((m) => m.players.map((p) => p.userId))),
+    ];
+    const summaries = await this.profilesService.getSummaries(viewerId, ids);
+    return new Map(summaries.map((s) => [s.id, s]));
+  }
 
   private capabilitiesFor(gameId: string): {
     supportsResignation: boolean;
@@ -67,12 +89,14 @@ export class MatchesController {
     @Query() query: PaginationQueryDto,
   ): Promise<{ items: MatchResponseDto[]; nextCursor: string | null }> {
     const page = await this.matchesService.list(user.id, query);
+    const identities = await this.identitiesFor(user.id, page.items);
     return {
       items: page.items.map((m) =>
         toMatchResponse(
           m,
           this.capabilitiesFor(m.gameId),
           this.gameRegistry.viewState(m.gameId, m.state, user.id),
+          identities,
         ),
       ),
       nextCursor: page.nextCursor,
@@ -95,6 +119,7 @@ export class MatchesController {
       match,
       this.capabilitiesFor(match.gameId),
       this.gameRegistry.viewState(match.gameId, match.state, user.id),
+      await this.identitiesFor(user.id, [match]),
     );
   }
 

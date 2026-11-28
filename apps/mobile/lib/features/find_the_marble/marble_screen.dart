@@ -109,6 +109,7 @@ class _FindTheMarbleScreenState extends State<FindTheMarbleScreen> {
                   semanticLabel: 'Find the Marble',
                 ),
                 opponentConnected: opponent.connected,
+                opponentName: opponent.label,
                 isMyTurn: isMyTurn,
                 finished: finished,
                 turnDeadlineAt: match.turnDeadlineAt,
@@ -126,7 +127,12 @@ class _FindTheMarbleScreenState extends State<FindTheMarbleScreen> {
                   onOfferDraw: () {},
                 ),
               const SizedBox(height: AppSpacing.md),
-              _Scoreboard(view: view, me: me, opponent: opponent.userId),
+              _Scoreboard(
+                view: view,
+                me: me,
+                opponent: opponent.userId,
+                opponentName: opponent.label ?? 'Opponent',
+              ),
               if (!finished) ...[
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -238,11 +244,13 @@ class _Scoreboard extends StatelessWidget {
     required this.view,
     required this.me,
     required this.opponent,
+    required this.opponentName,
   });
 
   final FindTheMarbleView view;
   final String me;
   final String opponent;
+  final String opponentName;
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +258,7 @@ class _Scoreboard extends StatelessWidget {
     return Column(
       children: [
         Text(
-          'You ${view.pointsFor(me)} - ${view.pointsFor(opponent)} Opponent',
+          'You ${view.pointsFor(me)} - ${view.pointsFor(opponent)} $opponentName',
           key: MarbleKeys.score,
           textAlign: TextAlign.center,
           style: textTheme.headlineSmall,
@@ -259,7 +267,7 @@ class _Scoreboard extends StatelessWidget {
         _RoundMarks(label: 'You', rounds: view.roundsSoughtBy(me), userId: me),
         const SizedBox(height: AppSpacing.xs),
         _RoundMarks(
-          label: 'Opponent',
+          label: opponentName,
           rounds: view.roundsSoughtBy(opponent),
           userId: opponent,
         ),
@@ -296,7 +304,13 @@ class _RoundMarks extends StatelessWidget {
       children: [
         SizedBox(
           width: 72,
-          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          // A player's name can be long (ADR-031): one line, shortened.
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         for (final round in rounds)
           Icon(

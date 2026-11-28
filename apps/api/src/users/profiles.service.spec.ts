@@ -15,6 +15,7 @@ type UserRow = {
   id: string;
   username: string;
   displayName: string | null;
+  avatarKey: string | null;
   status?: string;
   // Present on the fake row to prove they are never copied into a response.
   email?: string;
@@ -28,6 +29,7 @@ const user = (id: string, extra: Partial<UserRow> = {}): UserRow => ({
   id,
   username: `name-${id}`,
   displayName: null,
+  avatarKey: null,
   status: 'ACTIVE',
   email: `${id}@example.com`,
   phoneNumber: '+23270000000',
@@ -72,6 +74,7 @@ function build(
 }
 
 const PUBLIC_PROFILE_KEYS = [
+  'avatarKey',
   'displayName',
   'draws',
   'gamesPlayed',
@@ -95,6 +98,7 @@ describe('ProfilesService.getProfile', () => {
       id: 'p',
       username: 'name-p',
       displayName: 'Pee',
+      avatarKey: null,
       gamesPlayed: 6,
       wins: 3,
       losses: 2,
@@ -335,7 +339,7 @@ describe('ProfilesService.getSummaries', () => {
     expect(prisma.userBlock.findMany).not.toHaveBeenCalled();
   });
 
-  it('returns only id, username and display name', async () => {
+  it('returns only id, username, display name and preset avatar', async () => {
     const { service } = build({
       users: [user('v'), user('a', { displayName: 'Ay' })],
     });
@@ -343,11 +347,17 @@ describe('ProfilesService.getSummaries', () => {
     const [summary] = await service.getSummaries('v', ['a']);
 
     expect(Object.keys(summary).sort()).toEqual([
+      'avatarKey',
       'displayName',
       'id',
       'username',
     ]);
-    expect(summary).toEqual({ id: 'a', username: 'name-a', displayName: 'Ay' });
+    expect(summary).toEqual({
+      id: 'a',
+      username: 'name-a',
+      displayName: 'Ay',
+      avatarKey: null,
+    });
     expect(JSON.stringify(summary)).not.toContain('example.com');
   });
 

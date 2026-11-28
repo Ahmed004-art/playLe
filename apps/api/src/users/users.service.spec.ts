@@ -13,6 +13,7 @@ describe('UsersService.toSafeUser', () => {
       username: 'playerone',
       displayName: null,
       avatarUrl: null,
+      avatarKey: null,
       passwordHash: 'super-secret-hash',
       role: 'USER',
       status: 'ACTIVE',

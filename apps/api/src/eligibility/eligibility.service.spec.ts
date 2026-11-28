@@ -16,6 +16,7 @@ function fakeUser(overrides: Partial<User> = {}): User {
     username: 'playerone',
     displayName: null,
     avatarUrl: null,
+    avatarKey: null,
     passwordHash: 'hashed',
     role: 'USER',
     status: 'ACTIVE',
