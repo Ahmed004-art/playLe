@@ -59,13 +59,21 @@ class _GamesCatalogScreenState extends State<GamesCatalogScreen> {
                       onRefresh: widget.gamesController.refresh,
                       child: GridView.builder(
                         padding: const EdgeInsets.all(20),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              mainAxisSpacing: 16,
-                              crossAxisSpacing: 16,
-                              childAspectRatio: 0.85,
-                            ),
+                        // At most ~240 px wide (two columns on a phone, more on
+                        // a tablet or in landscape) and as tall as the card's
+                        // content at the current text size - a fixed aspect
+                        // ratio made cards too short on small phones and taller
+                        // than the screen in landscape.
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 240,
+                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 16,
+                          mainAxisExtent:
+                              _GameCard.fixedHeight +
+                              MediaQuery.textScalerOf(
+                                context,
+                              ).scale(_GameCard.textHeight),
+                        ),
                         itemCount: games.length,
                         itemBuilder: (context, index) {
                           final game = games[index];
@@ -97,6 +105,12 @@ class _GameCard extends StatelessWidget {
   final String description;
   final VoidCallback onTap;
 
+  /// Padding, the icon and the gaps between the lines.
+  static const double fixedHeight = 108;
+
+  /// The title and two description lines at a text scale of 1.
+  static const double textHeight = 64;
+
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -125,14 +139,21 @@ class _GameCard extends StatelessWidget {
                 child: const Icon(Icons.grid_3x3_rounded, color: Colors.white),
               ),
               const SizedBox(height: 16),
-              Text(displayName, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 4),
               Text(
-                description,
-                maxLines: 2,
+                displayName,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.onSurfaceMuted,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Flexible(
+                child: Text(
+                  description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.onSurfaceMuted,
+                  ),
                 ),
               ),
             ],

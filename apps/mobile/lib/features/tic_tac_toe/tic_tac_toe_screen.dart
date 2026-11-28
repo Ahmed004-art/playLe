@@ -1,3 +1,4 @@
+import '../../core/match/widgets/board_match_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -140,8 +141,8 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            children: [
+          child: BoardMatchLayout(
+            header: [
               MatchStatusBar(
                 leading: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -185,19 +186,15 @@ class _TicTacToeScreenState extends State<TicTacToeScreen> {
                     onOfferDraw: () => _run(widget.onOfferDraw),
                   ),
               ],
-              const SizedBox(height: AppSpacing.xl),
-              Expanded(
-                child: Center(
-                  child: TicTacToeBoard(
-                    board: board,
-                    markFor: markFor,
-                    winningLine: winningLine,
-                    enabled: isMyTurn && !match.isFinished && !_submitting,
-                    onCellTap: _handleTap,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
+            ],
+            board: TicTacToeBoard(
+              board: board,
+              markFor: markFor,
+              winningLine: winningLine,
+              enabled: isMyTurn && !match.isFinished && !_submitting,
+              onCellTap: _handleTap,
+            ),
+            footer: [
               if (widget.lastRejection != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),

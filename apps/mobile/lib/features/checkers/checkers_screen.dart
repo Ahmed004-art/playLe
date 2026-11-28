@@ -1,3 +1,4 @@
+import '../../core/match/widgets/board_match_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -166,8 +167,8 @@ class _CheckersScreenState extends State<CheckersScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            children: [
+          child: BoardMatchLayout(
+            header: [
               MatchStatusBar(
                 leading: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -224,20 +225,16 @@ class _CheckersScreenState extends State<CheckersScreen> {
                     onOfferDraw: () => _run(widget.onOfferDraw),
                   ),
               ],
-              const SizedBox(height: AppSpacing.xl),
-              Expanded(
-                child: Center(
-                  child: CheckersBoard(
-                    state: state,
-                    selected: selected,
-                    legalDestinations: legalDestinations,
-                    enabled: enabled,
-                    flipped: !isPlayerZero,
-                    onSquareTap: (coord) => _handleSquareTap(state, coord),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
+            ],
+            board: CheckersBoard(
+              state: state,
+              selected: selected,
+              legalDestinations: legalDestinations,
+              enabled: enabled,
+              flipped: !isPlayerZero,
+              onSquareTap: (coord) => _handleSquareTap(state, coord),
+            ),
+            footer: [
               if (widget.lastRejection != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),
