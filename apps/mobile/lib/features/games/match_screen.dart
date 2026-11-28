@@ -11,6 +11,7 @@ import '../../core/widgets/error_retry_view.dart';
 import '../../core/widgets/loading_view.dart';
 import '../checkers/checkers_screen.dart';
 import '../dice/dice_screen.dart';
+import '../find_the_marble/marble_screen.dart';
 import '../ice_hockey/ice_hockey_screen.dart';
 import '../penalty_shootout/penalty_screen.dart';
 import '../tic_tac_toe/tic_tac_toe_screen.dart';
@@ -183,6 +184,26 @@ class _MatchScreenState extends State<MatchScreen> {
                           widget.matchController.submitMove({'lane': lane}),
                       onPositionGoalie: (position) => widget.matchController
                           .submitMove({'goalie': position}),
+                      onExit: () => context.go('/account'),
+                      onResign: widget.matchController.resign,
+                      onDispute: (reason) async {
+                        await widget.disputesController.create(
+                          match.id,
+                          reason,
+                        );
+                      },
+                    ),
+                    'find_the_marble' => FindTheMarbleScreen(
+                      match: match,
+                      currentUserId: currentUserId,
+                      lastRejection: rejection,
+                      financial: financial,
+                      // The server knows each player's role and keeps the
+                      // hider's cup hidden from the seeker (ADR-029).
+                      onHide: (cup) =>
+                          widget.matchController.submitMove({'hide': cup}),
+                      onGuess: (cup) =>
+                          widget.matchController.submitMove({'guess': cup}),
                       onExit: () => context.go('/account'),
                       onResign: widget.matchController.resign,
                       onDispute: (reason) async {
