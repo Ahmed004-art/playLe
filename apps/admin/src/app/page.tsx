@@ -48,6 +48,9 @@ function DashboardContent() {
         <p style={{ marginTop: 8 }}>
           <Link href="/audit-log">Audit log →</Link>
         </p>
+        <p style={{ marginTop: 8 }}>
+          <Link href="/reports">Player reports →</Link>
+        </p>
       </div>
       <div className="card">
         <h2>API Connectivity</h2>

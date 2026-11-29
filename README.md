@@ -374,6 +374,13 @@ this repository.
   outcome, game and date - plus a per-match financial breakdown in the mobile
   app. No financial logic changed. See
   [ADR-034](docs/decisions/ADR-034-betting-history.md).
+- **Phase 14.5 - Player reporting**: players report another player from a
+  profile or a match (predefined reasons, optional description; no self- or
+  duplicate open reports; match reports only between participants). Admins
+  review a reports queue and mark each report reviewed, dismissed or actioned
+  with a mandatory, audited reason. Reports are never shown to players and
+  never act automatically - no suspension, money or match change. See
+  [ADR-035](docs/decisions/ADR-035-player-reporting.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

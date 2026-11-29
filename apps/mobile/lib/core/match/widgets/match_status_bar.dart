@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radii.dart';
 import '../../theme/app_spacing.dart';
+import '../../reports/report_player_sheet.dart';
+import 'match_report_scope.dart';
 
 /// The turn/connection status strip shown above every game's board.
 /// Extracted from Tic-Tac-Toe's private `_StatusBar` (Phase 7) so
@@ -153,8 +155,48 @@ class _MatchStatusBarState extends State<MatchStatusBar> {
                   ),
               ],
             ),
+          // Phase 14.5 (ADR-035): only inside a MatchReportScope.
+          ?_reportButton(context),
         ],
       ),
+    );
+  }
+
+  Widget? _reportButton(BuildContext context) {
+    final scope = MatchReportScope.maybeOf(context);
+    if (scope == null || scope.players.isEmpty) return null;
+    return IconButton(
+      key: const Key('match-report-button'),
+      tooltip: 'Report a player',
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.flag_outlined, size: 20),
+      onPressed: () => _report(context, scope),
+    );
+  }
+
+  Future<void> _report(BuildContext context, MatchReportScope scope) async {
+    var player = scope.players.length == 1 ? scope.players.first : null;
+    // Several opponents (Ludo): ask which one first.
+    player ??= await showDialog<ReportablePlayer>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Report which player?'),
+        children: [
+          for (final p in scope.players)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(p),
+              child: Text(p.label),
+            ),
+        ],
+      ),
+    );
+    if (player == null || !context.mounted) return;
+    await reportPlayer(
+      context,
+      repository: scope.repository,
+      reportedUserId: player.userId,
+      reportedName: player.label,
+      matchId: scope.matchId,
     );
   }
 

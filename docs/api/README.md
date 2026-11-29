@@ -204,6 +204,15 @@ changes to this surface.
 
 Realtime: `notification:new` `{ notification, unreadCount }` to the recipient.
 
+### Player reports (Phase 14.5 - ADR-035)
+
+| Endpoint | Notes |
+|---|---|
+| `POST /api/v1/reports` | `{ reportedUserId, reason, description?, matchId? }`. `reason`: `CHEATING`, `HARASSMENT`, `OFFENSIVE_NAME_OR_AVATAR`, `UNSPORTSMANLIKE`, `SCAM_OR_SPAM`, `OTHER`. `description` is cleaned (control and bidi characters removed, whitespace tidied), max 500. 201 with a receipt `{ id, reportedUserId, matchId, reason, status, createdAt }`. 400 invalid or yourself; 404 not a player, or a match you did not both play; 409 an open report already exists for this player here; 429 over 20 reports in 24 hours. There is no endpoint for players to read reports. |
+| `GET /api/v1/admin/reports` | ADMIN. `?status=&reason=&reportedUserId=&reporterId=&cursor=&limit=`, newest first. Each: `id`, `reason`, `description`, `status`, `createdAt`, `reporter` and `reportedUser` (`{ id, username, displayName, status }`), `match` (`{ id, gameId, status, createdAt }` or null), `matchId`, `decisionReason`, `decidedByAdminId`, `decidedByUsername`, `decidedAt`. |
+| `GET /api/v1/admin/reports/:id` | ADMIN. The same plus `reportsAgainstPlayer: { open, total }`. |
+| `POST /api/v1/admin/reports/:id/decision` | ADMIN (CSRF for cookie sessions). `{ decision: REVIEWED\|DISMISSED\|ACTIONED, reason }` (reason 10-500 characters). OPEN reports only (409 otherwise). Audited as `REPORT_*` with `targetType: 'REPORT'`. Changes nothing else. |
+
 ### Admin user, game and audit endpoints (Phase 14.2 - ADR-032; require `role: 'ADMIN'`)
 
 | Endpoint | Notes |

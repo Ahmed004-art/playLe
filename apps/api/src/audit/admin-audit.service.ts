@@ -7,8 +7,11 @@ export interface AdminAuditMeta {
   detail?: string;
   ipAddress?: string;
   userAgent?: string;
-  /** Phase 14.2 (ADR-032): what the action was taken on. */
-  targetType?: 'USER' | 'GAME';
+  /**
+   * Phase 14.2 (ADR-032): what the action was taken on. `REPORT` (a player
+   * report id) since Phase 14.5 (ADR-035).
+   */
+  targetType?: 'USER' | 'GAME' | 'REPORT';
   targetId?: string;
 }
 

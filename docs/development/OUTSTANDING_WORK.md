@@ -849,3 +849,12 @@ and must change together. Dates are the match's creation time, not its
 settlement time. A match's dispute status is not shown in the history. There
 is no admin or export view of a player's betting history, and no totals.
 **Owner**: project owner.
+
+### 41. Player reporting limitations (Phase 14.5)
+**Status**: Open, by design (ADR-035). Reporters get no follow-up and cannot
+list their own reports; reports carry no evidence attachments (no chat
+exists yet); reports are deleted with either player's account (account
+closure is not built); the admin queue has no assignment, priority or
+new-report notification; an ACTIONED decision is a label - any action
+(e.g. suspension) is taken separately in user management; the per-reporter
+cap (20 per 24 hours) is a fixed constant. **Owner**: project owner.
