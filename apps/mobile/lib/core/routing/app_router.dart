@@ -26,6 +26,10 @@ import '../../features/games/games_catalog_screen.dart';
 import '../../features/games/match_screen.dart';
 import '../../features/social/friends_screen.dart';
 import '../../features/social/match_history_screen.dart';
+import '../../features/betting/betting_detail_screen.dart';
+import '../../features/betting/betting_history_screen.dart';
+import '../betting/betting_repository.dart';
+import '../match/match_repository.dart';
 import '../../features/social/player_profile_screen.dart';
 import '../../features/wallet/deposit_screen.dart';
 import '../../features/wallet/wallet_screen.dart';
@@ -257,6 +261,32 @@ GoRouter buildAppRouter(
           gamesRepository: sl<GamesRepository>(),
           authController: authController,
         ),
+      ),
+      // Betting history (Phase 14.4 - ADR-034). The match id comes from the
+      // route; the detail screen's own requests 404 for anyone who did not
+      // play it, so a hand-edited link shows "Match not found".
+      GoRoute(
+        path: '/betting-history',
+        builder: (context, state) => BettingHistoryScreen(
+          repository: sl<BettingRepository>(),
+          gamesRepository: sl<GamesRepository>(),
+          authController: authController,
+        ),
+        routes: [
+          GoRoute(
+            path: ':matchId',
+            builder: (context, state) {
+              final matchId = state.pathParameters['matchId']!;
+              return BettingDetailScreen(
+                key: ValueKey(matchId),
+                matchId: matchId,
+                matchRepository: sl<MatchRepository>(),
+                gamesRepository: sl<GamesRepository>(),
+                authController: authController,
+              );
+            },
+          ),
+        ],
       ),
       GoRoute(
         path: '/disputes',

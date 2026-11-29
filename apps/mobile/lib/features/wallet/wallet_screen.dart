@@ -70,7 +70,14 @@ class _WalletScreenState extends State<WalletScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 12),
+                    // Phase 14.4: per-match stakes, payouts and net results.
+                    TextButton.icon(
+                      onPressed: () => context.push('/betting-history'),
+                      icon: const Icon(Icons.history),
+                      label: const Text('Betting history'),
+                    ),
+                    const SizedBox(height: 20),
                     Text(
                       'Recent activity',
                       style: Theme.of(context).textTheme.titleMedium,
