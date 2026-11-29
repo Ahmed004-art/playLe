@@ -35,6 +35,7 @@ import { EligibilityModule } from './eligibility/eligibility.module.js';
 import { NotificationOutboxModule } from './notification-outbox/notification-outbox.module.js';
 import { BlocksModule } from './blocks/blocks.module.js';
 import { FriendsModule } from './friends/friends.module.js';
+import { InboxModule } from './inbox/inbox.module.js';
 import { optInThrottleSkipIf } from './common/opt-in-throttle.js';
 import { socialThrottleSkipIf } from './common/social-throttle.js';
 
@@ -144,6 +145,7 @@ import { socialThrottleSkipIf } from './common/social-throttle.js';
     NotificationOutboxModule,
     BlocksModule,
     FriendsModule,
+    InboxModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

@@ -1,3 +1,4 @@
+import { InboxService } from '../inbox/inbox.service.js';
 import {
   Injectable,
   Logger,
@@ -47,6 +48,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
     private readonly emitter: RealtimeEmitterService,
     private readonly settlementService: SettlementService,
     private readonly configService: ConfigService<AppConfiguration, true>,
+    private readonly inbox: InboxService,
   ) {}
 
   onModuleInit(): void {
@@ -278,6 +280,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
               `Settlement failed for abandoned match ${player.matchId}: ${String(error)}`,
             );
           });
+        await this.inbox.notifyMatchResult(player.matchId);
       }
     }
   }
@@ -374,6 +377,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
         `Settlement failed for abandoned match ${matchId}: ${String(error)}`,
       );
     });
+    await this.inbox.notifyMatchResult(matchId);
   }
 
   /** The room's view after an elimination that did not end the match. */
@@ -500,6 +504,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
           `Settlement failed for turn-timed-out match ${matchId}: ${String(error)}`,
         );
       });
+      await this.inbox.notifyMatchResult(matchId);
     }
   }
 

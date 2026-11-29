@@ -94,6 +94,8 @@ model User {
   mfaTotpCredential             MfaTotpCredential?
   responsibleGamingRestrictions ResponsibleGamingRestriction[]
   notifications                 NotificationOutbox[]
+  /// Phase 14.3 (ADR-033): this user's in-app notification inbox.
+  inboxNotifications            InboxNotification[]            @relation("InboxRecipient")
   paymentAnomaliesResolved      PaymentReconciliationAnomaly[] @relation("PaymentAnomalyResolvedAdmin")
   adminAuditLogs                AdminAuditLog[]
 
@@ -1255,4 +1257,44 @@ model AdminAuditLog {
   @@index([targetType, targetId])
   @@index([createdAt])
   @@map("admin_audit_logs")
+}
+
+/// What an in-app notification is about (Phase 14.3 - ADR-033).
+enum InboxNotificationKind {
+  FRIEND_REQUEST_RECEIVED
+  FRIEND_REQUEST_ACCEPTED
+  CHALLENGE_RECEIVED
+  CHALLENGE_ACCEPTED
+  MATCH_FOUND
+  MATCH_RESULT
+}
+
+/// One in-app notification for one recipient (Phase 14.3 - ADR-033). Separate
+/// from `NotificationOutbox`, which queues email/SMS delivery. Holds ids and
+/// small facts only - names are resolved when read, under the block rules -
+/// and `dedupeKey` makes creation idempotent: an event retried or delivered
+/// twice cannot produce a second notification for the same recipient.
+model InboxNotification {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation("InboxRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  kind        InboxNotificationKind
+  /// The other player involved, if any. A plain id, not a foreign key.
+  actorUserId String?
+  matchId     String?
+  challengeId String?
+  /// Small, non-private facts for display (e.g. `gameId`, `outcome`).
+  data        Json                  @default("{}")
+
+  /// e.g. `match:<id>:result` - unique per recipient.
+  dedupeKey String
+
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("inbox_notifications")
 }

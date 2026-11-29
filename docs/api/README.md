@@ -192,6 +192,17 @@ changes to this surface.
 | `GET /api/v1/matches/:id` | A single match, including players (each with `username`, `displayName` and `avatarKey` since Phase 14.1 - `null` for a player hidden from the viewer by a block, as in `GET /users/summaries`), state, result, `turnDeadlineAt` (Phase 9, display-only), `pendingDrawOfferByUserId` (Phase 9), and `supportsResignation`/`supportsDraws` capability flags (Phase 9). `404` (not `403`) for a non-participant. `state` is opaque and game-specific — for Checkers, see `CheckersState` in `apps/api/src/games/checkers/checkers.types.ts`. |
 | `POST /api/v1/matches/:id/commands` | `{ commandId, type?, payload }` — `commandId` is a client-generated UUID, the idempotency key; a retried submission with the same id returns the original result rather than reapplying the command. `type` defaults to `"MOVE"`; Phase 9 adds `"RESIGN"`, `"DRAW_OFFER"`, `"DRAW_ACCEPT"`, `"DRAW_REJECT"` (empty `payload`), all processed inside the same row-locked transaction as a move — see ADR-024. Tic-Tac-Toe's move `payload` is `{ cell }`; Checkers' is `{ from: {row, col}, to: {row, col} }` — one command per diagonal step or jump, several per turn during a multi-jump (see ADR-022). |
 
+### Notification endpoints (Phase 14.3 - ADR-033; the signed-in user's own only)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/v1/notifications` | `?cursor=&limit=` (1-100), newest first. Each item: `id`, `kind`, `read`, `createdAt`, `actor` (`{ id, username, displayName, avatarKey }` or null), `matchId`, `challengeId`, `gameId`, `outcome` (MATCH_RESULT), `terminationReason`. Notifications from a player with a block either way are omitted. |
+| `GET /api/v1/notifications/unread-count` | `{ count }`, with the same block rule. |
+| `POST /api/v1/notifications/:id/read` | 204, idempotent; 404 for anyone else's id. |
+| `POST /api/v1/notifications/read-all` | `{ updated }`. |
+
+Realtime: `notification:new` `{ notification, unreadCount }` to the recipient.
+
 ### Admin user, game and audit endpoints (Phase 14.2 - ADR-032; require `role: 'ADMIN'`)
 
 | Endpoint | Notes |

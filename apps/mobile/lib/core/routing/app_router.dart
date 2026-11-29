@@ -39,6 +39,9 @@ import '../realtime/realtime_connection_manager.dart';
 import '../social/friends_hub_controller.dart';
 import '../social/social_repository.dart';
 import '../profile/profile_repository.dart';
+import '../notifications/notification_repository.dart';
+import '../notifications/notifications_controller.dart';
+import '../../features/notifications/notifications_screen.dart';
 
 const _publicRoutes = {'/', '/login', '/register', '/password-reset'};
 
@@ -117,8 +120,21 @@ GoRouter buildAppRouter(
       ),
       GoRoute(
         path: '/account',
-        builder: (context, state) =>
-            AccountScreen(authController: authController),
+        builder: (context, state) => AccountScreen(
+          authController: authController,
+          // Optional: a router built without the service locator (tests)
+          // simply shows no bell.
+          notificationsController: sl.isRegistered<NotificationsController>()
+              ? sl<NotificationsController>()
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => NotificationsScreen(
+          repository: sl<NotificationRepository>(),
+          controller: sl<NotificationsController>(),
+        ),
       ),
       GoRoute(
         path: '/account/profile',

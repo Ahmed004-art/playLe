@@ -1,3 +1,4 @@
+import { InboxService } from '../inbox/inbox.service.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -31,6 +32,7 @@ export class ChallengesService {
     private readonly eligibilityService: EligibilityService,
     private readonly configService: ConfigService<AppConfiguration, true>,
     private readonly blocksService: BlocksService,
+    private readonly inbox: InboxService,
   ) {}
 
   async create(
@@ -127,6 +129,14 @@ export class ChallengesService {
       challengeId: challenge.id,
       gameId,
       challengerId,
+    });
+    await this.inbox.notify({
+      userId: opponentUserId,
+      kind: 'CHALLENGE_RECEIVED',
+      dedupeKey: `challenge:${challenge.id}:received`,
+      actorUserId: challengerId,
+      challengeId: challenge.id,
+      data: { gameId },
     });
 
     return challenge;
@@ -268,6 +278,15 @@ export class ChallengesService {
       challengeId,
       status: 'ACCEPTED',
       matchId: resolved.matchId,
+    });
+    await this.inbox.notify({
+      userId: challenge.challengerId,
+      kind: 'CHALLENGE_ACCEPTED',
+      dedupeKey: `challenge:${challengeId}:accepted`,
+      actorUserId: challenge.opponentId,
+      challengeId,
+      matchId: resolved.matchId,
+      data: { gameId: challenge.gameId },
     });
 
     return resolved;

@@ -29,6 +29,8 @@ import '../sessions/sessions_repository.dart';
 import '../responsible_gaming/responsible_gaming_controller.dart';
 import '../responsible_gaming/responsible_gaming_repository.dart';
 import '../profile/profile_repository.dart';
+import '../notifications/notification_repository.dart';
+import '../notifications/notifications_controller.dart';
 
 /// Dependency injection strategy: a single `get_it` service locator.
 ///
@@ -140,6 +142,16 @@ Future<void> setupServiceLocator() async {
 
   sl.registerLazySingleton<ProfileRepository>(
     () => HttpProfileRepository(apiClient: sl<ApiClient>()),
+  );
+
+  sl.registerLazySingleton<NotificationRepository>(
+    () => HttpNotificationRepository(apiClient: sl<ApiClient>()),
+  );
+  sl.registerLazySingleton<NotificationsController>(
+    () => NotificationsController(
+      sl<NotificationRepository>(),
+      sl<WebSocketClient>(),
+    ),
   );
 
   sl.registerLazySingleton<DisputesRepository>(

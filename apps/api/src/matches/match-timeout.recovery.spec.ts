@@ -82,6 +82,7 @@ function build(rows: StakeRow[], settle = vi.fn().mockResolvedValue(null)) {
     {} as never,
     { settle } as never,
     { get: vi.fn().mockReturnValue(1000) } as never,
+    {} as never, // InboxService (not reached here)
   );
   const recover = () => service['recoverStuckSettlements']();
   return { recover, settle };

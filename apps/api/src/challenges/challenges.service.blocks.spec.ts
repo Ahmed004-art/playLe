@@ -71,6 +71,10 @@ function build(
     eligibilityService as never,
     configService as never,
     blocksService as never,
+    {
+      notify: vi.fn(async () => {}),
+      notifyMatchResult: vi.fn(async () => {}),
+    } as never,
   );
   return { service, prisma, tx, matchesService, emitter, blocksService };
 }

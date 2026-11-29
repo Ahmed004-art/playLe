@@ -16,6 +16,12 @@ class WebSocketClient {
   final String _url;
   socket_io.Socket? _socket;
 
+  /// Every subscription made through [on], so it survives the socket being
+  /// replaced: [connect] attaches them all to each new socket, and a
+  /// subscription made before the first connect is not lost (Phase 14.3 -
+  /// app-wide alerts listen for the whole session).
+  final Map<String, List<void Function(dynamic data)>> _listeners = {};
+
   bool get isConnected => _socket?.connected ?? false;
 
   /// Connects authenticated as [accessToken] — the server verifies this
@@ -33,6 +39,11 @@ class WebSocketClient {
           .disableAutoConnect()
           .build(),
     );
+    for (final MapEntry(key: event, value: handlers) in _listeners.entries) {
+      for (final handler in handlers) {
+        _socket!.on(event, handler);
+      }
+    }
 
     _socket!
       ..onConnect((_) => AppLogger.instance.info('WebSocket connected'))
@@ -50,10 +61,15 @@ class WebSocketClient {
     _socket = null;
   }
 
-  /// Subscribes to a server-pushed event. Returns an unsubscribe function.
+  /// Subscribes to a server-pushed event, on this socket and any later one.
+  /// Returns an unsubscribe function.
   void Function() on(String event, void Function(dynamic data) handler) {
+    _listeners.putIfAbsent(event, () => []).add(handler);
     _socket?.on(event, handler);
-    return () => _socket?.off(event, handler);
+    return () {
+      _listeners[event]?.remove(handler);
+      _socket?.off(event, handler);
+    };
   }
 
   /// The only outbound events are non-mutating: joining a match's room

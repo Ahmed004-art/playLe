@@ -1,3 +1,4 @@
+import { InboxService } from '../inbox/inbox.service.js';
 import {
   ConflictException,
   Injectable,
@@ -59,6 +60,7 @@ export class MatchesService {
     private readonly emitter: RealtimeEmitterService,
     private readonly settlementService: SettlementService,
     private readonly configService: ConfigService<AppConfiguration, true>,
+    private readonly inbox: InboxService,
   ) {}
 
   /**
@@ -625,6 +627,8 @@ export class MatchesService {
         // which already correctly reflects the real, authoritative game
         // outcome.
         await this.settlementService.settle(matchId).catch(() => {});
+        // Best-effort, idempotent, after the result is committed (ADR-033).
+        await this.inbox.notifyMatchResult(matchId);
       }
 
       return command;

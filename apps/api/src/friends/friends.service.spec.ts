@@ -393,6 +393,10 @@ function build(
     blocksService as never,
     presenceService as never,
     emitter as never,
+    {
+      notify: vi.fn(async () => {}),
+      notifyMatchResult: vi.fn(async () => {}),
+    } as never,
   );
   return { service, db, state, log, blocksService, presenceService, emitter };
 }
