@@ -7,6 +7,8 @@ import '../../core/social/player_profile_controller.dart';
 import '../../core/social/player_profile_state.dart';
 import '../../core/social/social_models.dart';
 import '../../core/social/social_repository.dart';
+import '../../core/reports/report_player_sheet.dart';
+import '../../core/reports/report_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radii.dart';
 import '../../core/theme/app_spacing.dart';
@@ -33,10 +35,15 @@ class PlayerProfileScreen extends StatefulWidget {
     required this.userId,
     required this.repository,
     required this.authController,
+    this.reportRepository,
   });
 
   final String userId;
   final SocialRepository repository;
+
+  /// Phase 14.5 (ADR-035): when given, someone else's loaded profile offers
+  /// "Report player". Never shown on the player's own profile.
+  final ReportRepository? reportRepository;
 
   /// Used to recognise the player's own profile, and to sign them out when
   /// their session turns out to have expired.
@@ -84,7 +91,32 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
     final isOwn = myUserId != null && myUserId == widget.userId;
 
     return Scaffold(
-      appBar: AppBar(title: Text(isOwn ? 'My profile' : 'Player profile')),
+      appBar: AppBar(
+        title: Text(isOwn ? 'My profile' : 'Player profile'),
+        actions: [
+          if (!isOwn && widget.reportRepository != null)
+            ListenableBuilder(
+              listenable: _controller,
+              builder: (context, _) {
+                final state = _controller.state;
+                if (state is! PlayerProfileLoaded) {
+                  return const SizedBox.shrink();
+                }
+                return IconButton(
+                  key: const Key('profile-report-button'),
+                  tooltip: 'Report player',
+                  icon: const Icon(Icons.flag_outlined),
+                  onPressed: () => reportPlayer(
+                    context,
+                    repository: widget.reportRepository!,
+                    reportedUserId: widget.userId,
+                    reportedName: state.profile.displayLabel,
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: _controller,

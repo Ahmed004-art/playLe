@@ -71,12 +71,12 @@ export class AdminAuditLogQueryDto extends PaginationQueryDto {
   @IsUUID()
   adminId?: string;
 
-  @ApiPropertyOptional({ enum: ['USER', 'GAME'] })
+  @ApiPropertyOptional({ enum: ['USER', 'GAME', 'REPORT'] })
   @IsOptional()
-  @IsIn(['USER', 'GAME'])
-  targetType?: 'USER' | 'GAME';
+  @IsIn(['USER', 'GAME', 'REPORT'])
+  targetType?: 'USER' | 'GAME' | 'REPORT';
 
-  @ApiPropertyOptional({ description: 'A user id or game id.' })
+  @ApiPropertyOptional({ description: 'A user id, game id or report id.' })
   @IsOptional()
   @IsString()
   @MaxLength(100)

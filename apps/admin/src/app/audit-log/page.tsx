@@ -96,6 +96,7 @@ function AuditLogContent() {
             <option value="">Any</option>
             <option value="USER">User</option>
             <option value="GAME">Game</option>
+            <option value="REPORT">Report</option>
           </select>
           <label htmlFor="audit-target-id">Target id:</label>
           <input
@@ -150,6 +151,10 @@ function AuditLogContent() {
                     {e.targetType === 'USER' && e.targetId ? (
                       <Link href={`/users/${encodeURIComponent(e.targetId)}`}>
                         User {e.targetId}
+                      </Link>
+                    ) : e.targetType === 'REPORT' && e.targetId ? (
+                      <Link href={`/reports/${encodeURIComponent(e.targetId)}`}>
+                        Report {e.targetId}
                       </Link>
                     ) : e.targetType ? (
                       `${e.targetType} ${e.targetId ?? ''}`

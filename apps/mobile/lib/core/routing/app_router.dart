@@ -29,6 +29,7 @@ import '../../features/social/match_history_screen.dart';
 import '../../features/betting/betting_detail_screen.dart';
 import '../../features/betting/betting_history_screen.dart';
 import '../betting/betting_repository.dart';
+import '../reports/report_repository.dart';
 import '../match/match_repository.dart';
 import '../../features/social/player_profile_screen.dart';
 import '../../features/wallet/deposit_screen.dart';
@@ -216,6 +217,7 @@ GoRouter buildAppRouter(
             matchController: sl<MatchController>(),
             walletController: walletController,
             disputesController: disputesController,
+            reportRepository: sl<ReportRepository>(),
           );
         },
       ),
@@ -250,6 +252,7 @@ GoRouter buildAppRouter(
             userId: userId,
             repository: sl<SocialRepository>(),
             authController: authController,
+            reportRepository: sl<ReportRepository>(),
           );
         },
       ),

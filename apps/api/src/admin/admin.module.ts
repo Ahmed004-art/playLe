@@ -25,6 +25,8 @@ import {
   AdminUsersController,
 } from './admin-moderation.controller.js';
 import { AdminModerationService } from './admin-moderation.service.js';
+import { AdminReportsController } from './admin-reports.controller.js';
+import { AdminReportsService } from './admin-reports.service.js';
 
 @Module({
   imports: [
@@ -52,7 +54,8 @@ import { AdminModerationService } from './admin-moderation.service.js';
     AdminUsersController,
     AdminGamesController,
     AdminAuditLogController,
+    AdminReportsController,
   ],
-  providers: [AdminFinanceService, AdminModerationService],
+  providers: [AdminFinanceService, AdminModerationService, AdminReportsService],
 })
 export class AdminModule {}

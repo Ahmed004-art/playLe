@@ -10,6 +10,7 @@ import type {
 } from './wallet-types';
 import type { AdminMatch, AdminMatchFinancial } from './match-types';
 import type { AdminDispute } from './dispute-types';
+import type { AdminReport, AdminReportDetail, ReportDecision, ReportFilters } from './report-types';
 import type { ReconciliationReport } from './reconciliation-types';
 import type { PaymentAnomaly } from './payment-types';
 import type {
@@ -325,4 +326,32 @@ export function listAuditLog(
   }
   const qs = query.toString();
   return request<CursorPage<AdminAuditLogEntry>>(`/admin/audit-logs${qs ? `?${qs}` : ''}`);
+}
+
+// --- Player reports (Phase 14.5) ---
+// The API enforces the ADMIN role. A decision only records a status and an
+// audited reason; it never suspends anyone, moves money or changes a match.
+
+export function listReports(filters: ReportFilters = {}): Promise<CursorPage<AdminReport>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) query.set(key, value);
+  }
+  const qs = query.toString();
+  return request<CursorPage<AdminReport>>(`/admin/reports${qs ? `?${qs}` : ''}`);
+}
+
+export function fetchReport(id: string): Promise<AdminReportDetail> {
+  return request<AdminReportDetail>(`/admin/reports/${encodeURIComponent(id)}`);
+}
+
+export function decideReport(
+  id: string,
+  decision: ReportDecision,
+  reason: string,
+): Promise<AdminReportDetail> {
+  return request<AdminReportDetail>(`/admin/reports/${encodeURIComponent(id)}/decision`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, reason }),
+  });
 }

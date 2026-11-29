@@ -5,7 +5,10 @@ import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/disputes/disputes_controller.dart';
 import '../../core/match/match_controller.dart';
+import '../../core/match/match_models.dart';
 import '../../core/match/match_state.dart';
+import '../../core/match/widgets/match_report_scope.dart';
+import '../../core/reports/report_repository.dart';
 import '../../core/wallet/wallet_controller.dart';
 import '../../core/widgets/error_retry_view.dart';
 import '../../core/widgets/loading_view.dart';
@@ -31,6 +34,7 @@ class MatchScreen extends StatefulWidget {
     required this.matchController,
     required this.walletController,
     required this.disputesController,
+    this.reportRepository,
   });
 
   final String matchId;
@@ -38,6 +42,10 @@ class MatchScreen extends StatefulWidget {
   final MatchController matchController;
   final WalletController walletController;
   final DisputesController disputesController;
+
+  /// Phase 14.5 (ADR-035): when given, every game screen gets a "report a
+  /// player" button in its status bar (see [MatchReportScope]).
+  final ReportRepository? reportRepository;
 
   @override
   State<MatchScreen> createState() => _MatchScreenState();
@@ -54,6 +62,23 @@ class _MatchScreenState extends State<MatchScreen> {
   /// carries no dice values - the server alone generates them (ADR-025).
   Future<void> _rollDice() {
     return widget.matchController.submitMove(const {'action': 'roll'});
+  }
+
+  /// Wraps [screen] so its status bar can offer "report a player" for the
+  /// other players in [match] (never the viewer). No repository, no scope.
+  Widget _withReportScope(MatchInfo match, String myUserId, Widget screen) {
+    final repository = widget.reportRepository;
+    if (repository == null) return screen;
+    return MatchReportScope(
+      matchId: match.id,
+      repository: repository,
+      players: [
+        for (final p in match.players)
+          if (p.userId != myUserId)
+            ReportablePlayer(userId: p.userId, label: p.label ?? 'A player'),
+      ],
+      child: screen,
+    );
   }
 
   @override
@@ -91,157 +116,168 @@ class _MatchScreenState extends State<MatchScreen> {
           ) =>
             currentUserId == null
                 ? const Scaffold(body: Center(child: Text('Not signed in.')))
-                : (match.status == 'WAITING' && financial.isFinanciallyBacked)
-                ? StakeConfirmScreen(
-                    match: match,
-                    stake: financial.stake!,
-                    currentUserId: currentUserId,
-                    walletController: widget.walletController,
-                    onConfirm: widget.matchController.confirmStake,
-                    onExit: () => context.go('/account'),
-                  )
-                : switch (match.gameId) {
-                    'tic_tac_toe' => TicTacToeScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      onMove: (cell) =>
-                          widget.matchController.submitMove({'cell': cell}),
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onOfferDraw: widget.matchController.offerDraw,
-                      onAcceptDraw: widget.matchController.acceptDraw,
-                      onRejectDraw: widget.matchController.rejectDraw,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    'checkers' => CheckersScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      onMove: (from, to) => widget.matchController.submitMove({
-                        'from': {'row': from.row, 'col': from.col},
-                        'to': {'row': to.row, 'col': to.col},
-                      }),
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onOfferDraw: widget.matchController.offerDraw,
-                      onAcceptDraw: widget.matchController.acceptDraw,
-                      onRejectDraw: widget.matchController.rejectDraw,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    'dice' => DiceScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      onRoll: _rollDice,
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    'penalty_shootout' => PenaltyShootoutScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      // Only the direction: the server knows each player's
-                      // role and keeps the goalkeeper's choice hidden.
-                      onChoose: (direction) => widget.matchController
-                          .submitMove({'direction': direction}),
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    'ice_hockey' => IceHockeyScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      // The server knows each player's role and keeps the
-                      // defender's goalie position hidden (ADR-028).
-                      onShoot: (lane) =>
-                          widget.matchController.submitMove({'lane': lane}),
-                      onPositionGoalie: (position) => widget.matchController
-                          .submitMove({'goalie': position}),
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    'find_the_marble' => FindTheMarbleScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      // The server knows each player's role and keeps the
-                      // hider's cup hidden from the seeker (ADR-029).
-                      onHide: (cup) =>
-                          widget.matchController.submitMove({'hide': cup}),
-                      onGuess: (cup) =>
-                          widget.matchController.submitMove({'guess': cup}),
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    'ludo' => LudoScreen(
-                      match: match,
-                      currentUserId: currentUserId,
-                      lastRejection: rejection,
-                      financial: financial,
-                      // The server rolls the die and moves the token
-                      // (ADR-030); the app only asks.
-                      onRoll: () =>
-                          widget.matchController.submitMove({'action': 'roll'}),
-                      onMoveToken: (token) => widget.matchController.submitMove(
-                        {'action': 'move', 'token': token},
-                      ),
-                      onExit: () => context.go('/account'),
-                      onResign: widget.matchController.resign,
-                      onDispute: (reason) async {
-                        await widget.disputesController.create(
-                          match.id,
-                          reason,
-                        );
-                      },
-                    ),
-                    _ => Scaffold(
-                      appBar: AppBar(),
-                      body: Center(
-                        child: Text('Unsupported game: ${match.gameId}'),
-                      ),
-                    ),
-                  },
+                : _withReportScope(
+                    match,
+                    currentUserId,
+                    (match.status == 'WAITING' && financial.isFinanciallyBacked)
+                        ? StakeConfirmScreen(
+                            match: match,
+                            stake: financial.stake!,
+                            currentUserId: currentUserId,
+                            walletController: widget.walletController,
+                            onConfirm: widget.matchController.confirmStake,
+                            onExit: () => context.go('/account'),
+                          )
+                        : switch (match.gameId) {
+                            'tic_tac_toe' => TicTacToeScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              onMove: (cell) => widget.matchController
+                                  .submitMove({'cell': cell}),
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onOfferDraw: widget.matchController.offerDraw,
+                              onAcceptDraw: widget.matchController.acceptDraw,
+                              onRejectDraw: widget.matchController.rejectDraw,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            'checkers' => CheckersScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              onMove: (from, to) =>
+                                  widget.matchController.submitMove({
+                                    'from': {'row': from.row, 'col': from.col},
+                                    'to': {'row': to.row, 'col': to.col},
+                                  }),
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onOfferDraw: widget.matchController.offerDraw,
+                              onAcceptDraw: widget.matchController.acceptDraw,
+                              onRejectDraw: widget.matchController.rejectDraw,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            'dice' => DiceScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              onRoll: _rollDice,
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            'penalty_shootout' => PenaltyShootoutScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              // Only the direction: the server knows each player's
+                              // role and keeps the goalkeeper's choice hidden.
+                              onChoose: (direction) => widget.matchController
+                                  .submitMove({'direction': direction}),
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            'ice_hockey' => IceHockeyScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              // The server knows each player's role and keeps the
+                              // defender's goalie position hidden (ADR-028).
+                              onShoot: (lane) => widget.matchController
+                                  .submitMove({'lane': lane}),
+                              onPositionGoalie: (position) => widget
+                                  .matchController
+                                  .submitMove({'goalie': position}),
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            'find_the_marble' => FindTheMarbleScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              // The server knows each player's role and keeps the
+                              // hider's cup hidden from the seeker (ADR-029).
+                              onHide: (cup) => widget.matchController
+                                  .submitMove({'hide': cup}),
+                              onGuess: (cup) => widget.matchController
+                                  .submitMove({'guess': cup}),
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            'ludo' => LudoScreen(
+                              match: match,
+                              currentUserId: currentUserId,
+                              lastRejection: rejection,
+                              financial: financial,
+                              // The server rolls the die and moves the token
+                              // (ADR-030); the app only asks.
+                              onRoll: () => widget.matchController.submitMove({
+                                'action': 'roll',
+                              }),
+                              onMoveToken: (token) =>
+                                  widget.matchController.submitMove({
+                                    'action': 'move',
+                                    'token': token,
+                                  }),
+                              onExit: () => context.go('/account'),
+                              onResign: widget.matchController.resign,
+                              onDispute: (reason) async {
+                                await widget.disputesController.create(
+                                  match.id,
+                                  reason,
+                                );
+                              },
+                            ),
+                            _ => Scaffold(
+                              appBar: AppBar(),
+                              body: Center(
+                                child: Text(
+                                  'Unsupported game: ${match.gameId}',
+                                ),
+                              ),
+                            ),
+                          },
+                  ),
         };
       },
     );
