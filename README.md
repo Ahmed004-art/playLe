@@ -6,20 +6,40 @@ matchmaking, and compete in real-money-staked matches (2, 3, or 4 players).
 Stakes form a prize pool; PlayLe takes a 10% platform fee; the winner
 receives the remaining 90%.
 
-> **CURRENT PHASE: PHASE 12 — SOCIAL FOUNDATION**
+> **CURRENT PHASE: PHASE 14 — COMPLETING THE APPLICATION**
+> **(milestones 14.1-14.5 complete; 14.6 not started)**
 >
-> Phase 12 adds the social half of the product: player blocking, public
-> profiles, friend requests, a friends list with presence, challenging
-> friends, and a match-history screen. It changes no wallet, ledger,
+> Phase 14 completes the application in small milestones. Each is approved
+> by the owner before work begins and lands through its own reviewed PR:
+>
+> - 14.1 Player identity (PR #35);
+> - 14.2 Admin user management and moderation base (PR #36);
+> - 14.3 Notification centre (PR #37), plus 14.3.1 transactional notification
+>   reliability (PR #38);
+> - 14.4 Betting history (PR #39);
+> - 14.5 Player reporting (PR #40, merge commit `02f87fa`) - the most recent
+>   completed milestone.
+>
+> **Phase 14.6 has not been started**; it needs the owner's approval first.
+> No Phase 14 milestone changes wallet, ledger, stake, payout, settlement or
+> fee logic. The games added after Phase 12 (Penalty Shootout, Ice Hockey,
+> Find the Marble, Ludo) are seeded disabled and not authorized for launch
+> (OUTSTANDING_WORK items 34-37). Real-money gaming stays off by default, and
+> Monime Live is prepared but not created (item 33). Nothing has been
+> verified on a physical device. Deferred and open work is tracked in
+> [`OUTSTANDING_WORK.md`](docs/development/OUTSTANDING_WORK.md).
+>
+> *Previous phase — Phase 13 (integration and reliability):* in-session
+> token refresh, opt-in throttling and payment-recovery work - see
+> [`PHASE_13_PLAN.md`](docs/development/PHASE_13_PLAN.md) - followed by the
+> Penalty Shootout, Ice Hockey, Find the Marble and Ludo game milestones.
+>
+> *Previous phase — Phase 12 (social foundation, complete):* player
+> blocking, public profiles, friend requests, a friends list with presence,
+> challenging friends and a match-history screen, with no wallet, ledger,
 > payment, settlement, eligibility, responsible-gaming or real-money
-> behavior and adds no chat, feed, groups or followers. Design:
-> [ADR-026](docs/decisions/ADR-026-social-foundation.md); plan and PR-by-PR
-> status: [`PHASE_12_PLAN.md`](docs/development/PHASE_12_PLAN.md). PR 1
-> (blocking), PR 2 (profiles, summaries, match statistics, block-aware
-> lookup), PR 3 (friends, friend requests, friend presence, realtime
-> events) and PR 4 (Flutter player profile and match history screens) are
-> merged; PR 5 (Flutter Friends screen: friends, requests, blocks, challenge
-> a friend, realtime hints) is implemented and awaiting review.
+> change. Design: [ADR-026](docs/decisions/ADR-026-social-foundation.md);
+> plan: [`PHASE_12_PLAN.md`](docs/development/PHASE_12_PLAN.md).
 >
 > *Previous phase — Phase 11 (verification, security and engineering
 > hardening):*
@@ -317,7 +337,7 @@ this repository.
   **disabled** — launching it, and any real-money use, is a separate
   owner decision. See
   [ADR-025](docs/decisions/ADR-025-dice-game-module.md).
-- **Phase 12 — Social Foundation** (current). Blocking, public profiles,
+- **Phase 12 — Social Foundation** (complete). Blocking, public profiles,
   friend requests, a friends list with presence, challenging friends and a
   match-history screen, delivered as five PRs. See
   [ADR-026](docs/decisions/ADR-026-social-foundation.md) and
@@ -381,9 +401,10 @@ this repository.
   with a mandatory, audited reason. Reports are never shown to players and
   never act automatically - no suspension, money or match change. See
   [ADR-035](docs/decisions/ADR-035-player-reporting.md).
-- Phases after 12 are not yet defined/scheduled. Each phase is specified
-  explicitly before implementation begins — see `CLAUDE.md`, "Phase
-  Discipline".
+- **Phase 14 (current)**: milestones 14.1-14.5 above are complete.
+  Phase 14.6 and any later milestones are not yet approved or started. Each
+  is specified explicitly and approved before implementation begins — see
+  `CLAUDE.md`, "Phase Discipline".
 
 ## Contribution / Development Workflow
 
