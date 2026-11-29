@@ -22,7 +22,9 @@ class NotificationsController extends ChangeNotifier {
 
   /// Kinds that go to the inbox and badge but get no pop-up, because the app
   /// already takes the player into the match when they happen (Phase 14.3.1).
-  static const silentKinds = {'MATCH_FOUND', 'CHALLENGE_ACCEPTED'};
+  /// Not CHALLENGE_ACCEPTED: nothing takes the challenger into the match, so
+  /// the pop-up is how they learn it started.
+  static const silentKinds = {'MATCH_FOUND'};
 
   int _unreadCount = 0;
   int get unreadCount => _unreadCount;

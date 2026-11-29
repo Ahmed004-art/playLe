@@ -111,8 +111,10 @@ with the unread badge.
   affects the action and its notification alike (as it would anyway).
 - Only the realtime push is outside the transaction; it is not retried. The
   inbox and the reconnect refresh make up for a missed alert.
-- Match-found and challenge-accepted notifications are kept in the inbox and
-  badge but get no pop-up: the app already takes the player into the match.
+- Match-found notifications are kept in the inbox and badge but get no
+  pop-up: matchmaking already takes the player into the match.
+  Challenge-accepted still pops up, because nothing else takes the challenger
+  into the match.
 - No push notifications, email or SMS: an alert appears only while the app is
   open; the inbox catches up the rest.
 - Notifications are kept indefinitely; there is no retention or pruning yet.

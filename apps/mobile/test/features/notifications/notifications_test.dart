@@ -204,7 +204,7 @@ void main() {
     });
 
     test(
-      'match-found and challenge-accepted count but do not pop up (L3)',
+      'match-found counts but does not pop up; challenge-accepted does pop up',
       () async {
         final repo = _FakeRepo()..count = 0;
         final socket = FakeWebSocketClient();
@@ -228,7 +228,10 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(c.unreadCount, 3);
-        expect(alerts.map((n) => n.id), ['r']);
+        // MATCH_FOUND stays silent; the challenger is told their challenge
+        // was accepted, because nothing else takes them into the match.
+        expect(alerts.map((n) => n.id), ['a', 'r']);
+        expect(NotificationsController.silentKinds, {'MATCH_FOUND'});
         await sub.cancel();
         c.dispose();
       },
