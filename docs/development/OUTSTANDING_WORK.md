@@ -840,3 +840,12 @@ refreshes on reconnect; suspended recipients get no pushes. Still open: no
 push, email or SMS delivery (alerts only while the app is open); the realtime
 push itself is best-effort and not retried; notifications are kept
 indefinitely (no retention or pruning). **Owner**: project owner.
+
+### 40. Betting history limitations (Phase 14.4)
+**Status**: Open, by design (ADR-034). The outcome rules exist twice - in the
+API (`describeBetting`) and in the mobile detail screen
+(`describeFinancialOutcome`, built from the existing financial endpoint) -
+and must change together. Dates are the match's creation time, not its
+settlement time. A match's dispute status is not shown in the history. There
+is no admin or export view of a player's betting history, and no totals.
+**Owner**: project owner.

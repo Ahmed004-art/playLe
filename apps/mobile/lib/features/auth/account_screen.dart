@@ -131,6 +131,11 @@ class AccountScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton(
+                    onPressed: () => context.push('/betting-history'),
+                    child: const Text('Betting history'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
                     onPressed: () => context.push('/disputes'),
                     child: const Text('My Disputes'),
                   ),

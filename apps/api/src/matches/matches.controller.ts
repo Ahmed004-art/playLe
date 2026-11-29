@@ -39,6 +39,12 @@ import {
   toMatchStakeResponse,
   toSettlementResponse,
 } from '../match-stakes/dto/match-financial-response.dto.js';
+import { BettingHistoryService } from '../match-stakes/betting-history.service.js';
+import {
+  BettingHistoryPageDto,
+  BettingHistoryQueryDto,
+  toBettingHistoryItem,
+} from '../match-stakes/dto/betting-history.dto.js';
 
 const MATCHES_THROTTLE = { matches: {} };
 
@@ -52,6 +58,7 @@ export class MatchesController {
     private readonly matchStakesService: MatchStakesService,
     private readonly gameRegistry: GameRegistry,
     private readonly profilesService: ProfilesService,
+    private readonly bettingHistoryService: BettingHistoryService,
   ) {}
 
   /**
@@ -99,6 +106,30 @@ export class MatchesController {
           identities,
         ),
       ),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  // Declared before `:id`, which would otherwise claim this path.
+  @Get('betting-history')
+  @ApiOperation({
+    summary:
+      "The authenticated user's own betting history (Phase 14.4): finished " +
+      "matches and staked matches in progress, with each one's financial " +
+      'outcome taken from its settlement records. Read-only.',
+  })
+  @ApiResponse({ status: 200, type: BettingHistoryPageDto })
+  async bettingHistory(
+    @CurrentUser() user: User,
+    @Query() query: BettingHistoryQueryDto,
+  ): Promise<BettingHistoryPageDto> {
+    const page = await this.bettingHistoryService.list(user.id, query);
+    const identities = await this.identitiesFor(
+      user.id,
+      page.items.map((r) => r.match),
+    );
+    return {
+      items: page.items.map((r) => toBettingHistoryItem(r, identities)),
       nextCursor: page.nextCursor,
     };
   }

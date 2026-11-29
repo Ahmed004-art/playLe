@@ -367,6 +367,13 @@ this repository.
   recipient and block-aware; unread badge and app-wide alerts in the mobile
   app. No push, email or SMS yet. See
   [ADR-033](docs/decisions/ADR-033-notification-centre.md).
+- **Phase 14.4 - Betting history**: a read-only, player-only list of
+  finished (and staked, still open) matches with each one's stake, pool,
+  fee, payout and net result copied from its settlement records - wins,
+  losses, draws, refunds, free and pending matches told apart, filterable by
+  outcome, game and date - plus a per-match financial breakdown in the mobile
+  app. No financial logic changed. See
+  [ADR-034](docs/decisions/ADR-034-betting-history.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".
