@@ -394,8 +394,9 @@ function build(
     presenceService as never,
     emitter as never,
     {
-      notify: vi.fn(async () => {}),
-      notifyMatchResult: vi.fn(async () => {}),
+      writeInTx: vi.fn(() => Promise.resolve([])),
+      writeMatchResultInTx: vi.fn(() => Promise.resolve([])),
+      pushCreated: vi.fn(() => Promise.resolve()),
     } as never,
   );
   return { service, db, state, log, blocksService, presenceService, emitter };

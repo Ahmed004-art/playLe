@@ -27,6 +27,9 @@ function build(
   relation: Relation = NONE,
   options: { claimCount?: number } = {},
 ) {
+  // Creating a challenge now runs in a transaction with its notification
+  // (ADR-033): the same mock serves both clients.
+  const create = vi.fn(() => Promise.resolve({ id: 'new' }));
   const tx = {
     $executeRaw: vi.fn(() => Promise.resolve(1)),
     challenge: {
@@ -34,6 +37,7 @@ function build(
         Promise.resolve({ count: options.claimCount ?? 1 }),
       ),
       update: vi.fn(() => Promise.resolve({ ...challengeRow, matchId: 'm1' })),
+      create,
     },
     game: { findUniqueOrThrow: vi.fn(() => Promise.resolve({ id: 'g' })) },
   };
@@ -42,7 +46,7 @@ function build(
     challenge: {
       findFirst: vi.fn(() => Promise.resolve(null)),
       findUnique: vi.fn(() => Promise.resolve(challengeRow)),
-      create: vi.fn(() => Promise.resolve({ id: 'new' })),
+      create,
     },
     $transaction: vi.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
   };
@@ -72,8 +76,9 @@ function build(
     configService as never,
     blocksService as never,
     {
-      notify: vi.fn(async () => {}),
-      notifyMatchResult: vi.fn(async () => {}),
+      writeInTx: vi.fn(() => Promise.resolve([])),
+      writeMatchResultInTx: vi.fn(() => Promise.resolve([])),
+      pushCreated: vi.fn(() => Promise.resolve()),
     } as never,
   );
   return { service, prisma, tx, matchesService, emitter, blocksService };

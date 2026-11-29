@@ -181,6 +181,62 @@ void main() {
       },
     );
 
+    test('refreshes the count whenever the socket reconnects (L1)', () async {
+      final repo = _FakeRepo()..count = 1;
+      final socket = FakeWebSocketClient();
+      final c = NotificationsController(repo, socket);
+      await c.start();
+      expect(c.unreadCount, 1);
+      expect(socket.listenerCount('connected'), 1);
+
+      // Notifications arrived while the connection was down.
+      repo.count = 4;
+      socket.pushEvent('connected', {'userId': 'user-1'});
+      await Future<void>.delayed(Duration.zero);
+      expect(c.unreadCount, 4);
+
+      await c.start(); // still one listener each
+      expect(socket.listenerCount('connected'), 1);
+      expect(socket.listenerCount('notification:new'), 1);
+      c.stop();
+      expect(socket.listenerCount('connected'), 0);
+      c.dispose();
+    });
+
+    test(
+      'match-found counts but does not pop up; challenge-accepted does pop up',
+      () async {
+        final repo = _FakeRepo()..count = 0;
+        final socket = FakeWebSocketClient();
+        final c = NotificationsController(repo, socket);
+        final alerts = <AppNotification>[];
+        final sub = c.alerts.listen(alerts.add);
+        await c.start();
+
+        socket.pushEvent('notification:new', {
+          'notification': _json('m', kind: 'MATCH_FOUND', matchId: 'm1'),
+          'unreadCount': 1,
+        });
+        socket.pushEvent('notification:new', {
+          'notification': _json('a', kind: 'CHALLENGE_ACCEPTED', matchId: 'm1'),
+          'unreadCount': 2,
+        });
+        socket.pushEvent('notification:new', {
+          'notification': _json('r', kind: 'CHALLENGE_RECEIVED'),
+          'unreadCount': 3,
+        });
+        await Future<void>.delayed(Duration.zero);
+
+        expect(c.unreadCount, 3);
+        // MATCH_FOUND stays silent; the challenger is told their challenge
+        // was accepted, because nothing else takes them into the match.
+        expect(alerts.map((n) => n.id), ['a', 'r']);
+        expect(NotificationsController.silentKinds, {'MATCH_FOUND'});
+        await sub.cancel();
+        c.dispose();
+      },
+    );
+
     test('marking read asks the server and refreshes the count', () async {
       final repo = _FakeRepo()..count = 2;
       final c = NotificationsController(repo, FakeWebSocketClient());

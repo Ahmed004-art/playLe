@@ -164,7 +164,15 @@ export class FriendsService {
         }
         // Crossed: they already asked us. Accept theirs - one friendship.
         const accepted = await this.acceptInTx(tx, toView(open), requesterId);
-        return { crossed: true as const, request: accepted };
+        const notifications = await this.inbox.writeInTx(tx, [
+          {
+            userId: accepted.requesterId,
+            kind: 'FRIEND_REQUEST_ACCEPTED',
+            dedupeKey: `friend-request:${accepted.id}:accepted`,
+            actorUserId: accepted.addresseeId,
+          },
+        ]);
+        return { crossed: true as const, request: accepted, notifications };
       }
 
       const outgoing = await tx.friendRequest.count({
@@ -184,7 +192,19 @@ export class FriendsService {
         },
         include: REQUEST_INCLUDE,
       });
-      return { crossed: false as const, request: toView(created) };
+      const notifications = await this.inbox.writeInTx(tx, [
+        {
+          userId: targetId,
+          kind: 'FRIEND_REQUEST_RECEIVED',
+          dedupeKey: `friend-request:${created.id}:received`,
+          actorUserId: requesterId,
+        },
+      ]);
+      return {
+        crossed: false as const,
+        request: toView(created),
+        notifications,
+      };
     });
 
     // Only after the transaction has committed.
@@ -197,24 +217,14 @@ export class FriendsService {
           friend: outcome.request.addressee,
         },
       );
-      await this.inbox.notify({
-        userId: outcome.request.requesterId,
-        kind: 'FRIEND_REQUEST_ACCEPTED',
-        dedupeKey: `friend-request:${outcome.request.id}:accepted`,
-        actorUserId: outcome.request.addresseeId,
-      });
     } else {
       this.emitter.emitToUser(targetId, 'friend:request-received', {
         requestId: outcome.request.id,
         from: outcome.request.requester,
       });
-      await this.inbox.notify({
-        userId: targetId,
-        kind: 'FRIEND_REQUEST_RECEIVED',
-        dedupeKey: `friend-request:${outcome.request.id}:received`,
-        actorUserId: outcome.request.requesterId,
-      });
     }
+    // Written in the transaction above; pushed now that it has committed.
+    await this.inbox.pushCreated(outcome.notifications);
     return outcome.request;
   }
 
@@ -252,10 +262,16 @@ export class FriendsService {
         });
         return { blocked: true as const };
       }
-      return {
-        blocked: false as const,
-        request: await this.acceptInTx(tx, request, userId),
-      };
+      const accepted = await this.acceptInTx(tx, request, userId);
+      const notifications = await this.inbox.writeInTx(tx, [
+        {
+          userId: request.requesterId,
+          kind: 'FRIEND_REQUEST_ACCEPTED',
+          dedupeKey: `friend-request:${requestId}:accepted`,
+          actorUserId: userId,
+        },
+      ]);
+      return { blocked: false as const, request: accepted, notifications };
     });
 
     if (outcome.blocked) {
@@ -266,12 +282,7 @@ export class FriendsService {
       requestId,
       friend: outcome.request.addressee,
     });
-    await this.inbox.notify({
-      userId: request.requesterId,
-      kind: 'FRIEND_REQUEST_ACCEPTED',
-      dedupeKey: `friend-request:${requestId}:accepted`,
-      actorUserId: userId,
-    });
+    await this.inbox.pushCreated(outcome.notifications);
     return outcome.request;
   }
 
