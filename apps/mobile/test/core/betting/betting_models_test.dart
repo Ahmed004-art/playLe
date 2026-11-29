@@ -269,6 +269,90 @@ void main() {
     });
   });
 
+  group('pending wording uses the match status (review M1)', () {
+    BettingFinancials pending(String stakeStatus, {bool held = true}) =>
+        BettingFinancials(
+          currency: 'SLE',
+          stakeAmountMinor: '1000',
+          stakeStatus: stakeStatus,
+          stakeHeld: held,
+        );
+    String label(String matchStatus, BettingFinancials f) =>
+        bettingOutcomeLabel(BettingOutcome.pending, f, matchStatus);
+
+    test('a match still waiting for stakes is awaiting stakes', () {
+      expect(
+        label('WAITING', pending('PENDING', held: false)),
+        'Awaiting stakes',
+      );
+      expect(label('WAITING', pending('PENDING')), 'Awaiting stakes');
+      expect(label('READY', pending('HELD')), 'Awaiting stakes');
+    });
+
+    test('an active match with held stakes is in play', () {
+      expect(label('ACTIVE', pending('ACTIVE')), 'In play');
+    });
+
+    test(
+      'a completed match whose stake is still ACTIVE is settlement pending, never in play',
+      () {
+        final f = pending('ACTIVE');
+        expect(label('COMPLETED', f), 'Settlement pending');
+        expect(pendingStage('COMPLETED', f), PendingStage.settlementPending);
+        final why = bettingOutcomeExplanation(
+          BettingOutcome.pending,
+          f,
+          'COMPLETED',
+        );
+        expect(why, contains('has ended'));
+        expect(why, isNot(contains('in play')));
+        expect(label('COMPLETED', pending('SETTLING')), 'Settlement pending');
+      },
+    );
+
+    test(
+      'a cancelled match with my stake still PENDING and held is refund pending, never awaiting stakes',
+      () {
+        final f = pending('PENDING');
+        expect(label('CANCELLED', f), 'Refund pending');
+        expect(label('EXPIRED', f), 'Refund pending');
+        final why = bettingOutcomeExplanation(
+          BettingOutcome.pending,
+          f,
+          'CANCELLED',
+        );
+        expect(why, contains('refunded'));
+        expect(why, isNot(contains('confirm')));
+      },
+    );
+
+    test(
+      'a cancelled match that never took my stake says nothing was charged',
+      () {
+        final f = pending('PENDING', held: false);
+        expect(label('CANCELLED', f), 'Cancelled - settling');
+        expect(
+          bettingOutcomeExplanation(BettingOutcome.pending, f, 'CANCELLED'),
+          contains('Nothing was charged'),
+        );
+      },
+    );
+
+    test('an abandoned or unknown-status match is settlement pending', () {
+      expect(label('ABANDONED', pending('ACTIVE')), 'Settlement pending');
+      expect(label('SOMETHING_NEW', pending('ACTIVE')), 'Settlement pending');
+    });
+
+    test('a failed settlement is under review whatever the match status', () {
+      expect(label('COMPLETED', pending('FAILED')), 'Settlement under review');
+      expect(label('ACTIVE', pending('FAILED')), 'Settlement under review');
+    });
+
+    test('settled outcomes are unaffected by the match status', () {
+      expect(bettingOutcomeLabel(BettingOutcome.win, null, 'ABANDONED'), 'Won');
+    });
+  });
+
   test('formatSignedMinorAmount marks gains only', () {
     expect(formatSignedMinorAmount('800'), '+Le 8.00');
     expect(formatSignedMinorAmount('-1000'), '-Le 10.00');

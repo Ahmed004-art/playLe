@@ -52,7 +52,14 @@ String bettingRowAmount(BettingOutcome outcome, BettingFinancials? f) {
   final net = f.netAmountMinor;
   if (net != null) return formatSignedMinorAmount(net, currency: f.currency);
   if (outcome == BettingOutcome.pending) {
-    return '${formatMinorAmount(f.stakeAmountMinor, currency: f.currency)} staked';
+    return stakeDescription(f);
   }
   return '-';
+}
+
+/// The player's stake, saying whether it was actually taken: "Le 10.00
+/// staked" once held, "Le 10.00 stake (not yet taken)" before (review L1).
+String stakeDescription(BettingFinancials f) {
+  final amount = formatMinorAmount(f.stakeAmountMinor, currency: f.currency);
+  return f.stakeHeld ? '$amount staked' : '$amount stake (not yet taken)';
 }

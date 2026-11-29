@@ -184,7 +184,7 @@ class _Breakdown extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    bettingOutcomeLabel(outcome, f),
+                    bettingOutcomeLabel(outcome, f, match.status),
                     style: theme.textTheme.headlineSmall?.copyWith(
                       color: color,
                     ),
@@ -200,7 +200,7 @@ class _Breakdown extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          bettingOutcomeExplanation(outcome, f),
+          bettingOutcomeExplanation(outcome, f, match.status),
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -230,20 +230,29 @@ class _Breakdown extends StatelessWidget {
   List<_Row> _moneyRows(BettingOutcome outcome, BettingFinancials f) {
     String money(String minor) =>
         formatMinorAmount(minor, currency: f.currency);
-    const notYet = 'Not settled yet';
-    final pool = f.poolAmountMinor;
-    final fee = f.platformFeeAmountMinor;
-    final payout = f.payoutAmountMinor;
-    final net = f.netAmountMinor;
+    // An unresolved outcome shows no outcome amounts at all - not even the
+    // settlement's pool and fee - only that it is under review (review L2).
+    final unresolved = outcome == BettingOutcome.unresolved;
+    final notYet = unresolved ? 'Under review' : 'Not settled yet';
+    final pool = unresolved ? null : f.poolAmountMinor;
+    final fee = unresolved ? null : f.platformFeeAmountMinor;
+    final payout = unresolved ? null : f.payoutAmountMinor;
+    final net = unresolved ? null : f.netAmountMinor;
     final settledAt = f.settledAt;
 
+    // Whether the stake was actually taken (review L1): only a pending match
+    // can still take it; once over, an untaken stake was never taken.
+    final String stake;
+    if (f.stakeHeld) {
+      stake = money(f.stakeAmountMinor);
+    } else if (outcome == BettingOutcome.pending) {
+      stake = '${money(f.stakeAmountMinor)} (not yet taken)';
+    } else {
+      stake = '${money(f.stakeAmountMinor)} (not taken)';
+    }
+
     return [
-      _Row(
-        'Your stake',
-        f.stakeHeld
-            ? money(f.stakeAmountMinor)
-            : '${money(f.stakeAmountMinor)} (not taken)',
-      ),
+      _Row('Your stake', stake),
       _Row(
         outcome == BettingOutcome.refund ? 'Refunded pool' : 'Total pool',
         pool == null ? notYet : money(pool),

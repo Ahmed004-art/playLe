@@ -220,9 +220,64 @@ String formatSignedMinorAmount(String minor, {String currency = 'SLE'}) {
   return BigInt.parse(minor) > BigInt.zero ? '+$formatted' : formatted;
 }
 
-/// The short headline for an outcome, using the stake state to say what a
-/// pending one is waiting for.
-String bettingOutcomeLabel(BettingOutcome outcome, BettingFinancials? f) {
+/// Where a pending (not yet settled) staked match stands. Decided from the
+/// match status first and the stake status second, so a match that has
+/// already ended is never described as in play or awaiting stakes while its
+/// settlement or refund is still to run (review M1).
+enum PendingStage {
+  /// The match has not started: players are still confirming stakes.
+  awaitingStakes,
+
+  /// The match is being played; the stakes are held.
+  inPlay,
+
+  /// The match has ended; its result is still being settled.
+  settlementPending,
+
+  /// The match was cancelled; the stake held from this player is still to
+  /// be refunded.
+  refundPending,
+
+  /// The match was cancelled before this player's stake was taken; the
+  /// cancellation is still being settled for whoever did commit.
+  cancellationPending,
+
+  /// Settlement was attempted and failed; it is under review.
+  underReview,
+}
+
+/// The pending stage for a staked match with no completed settlement.
+/// [matchStatus] is `Match.status` (`WAITING`, `READY`, `ACTIVE`,
+/// `COMPLETED`, `CANCELLED`, `EXPIRED` or `ABANDONED`).
+PendingStage pendingStage(String matchStatus, BettingFinancials? f) {
+  if (f?.stakeStatus == 'FAILED') {
+    return PendingStage.underReview;
+  }
+  switch (matchStatus) {
+    case 'WAITING':
+    case 'READY':
+      return PendingStage.awaitingStakes;
+    case 'ACTIVE':
+      return PendingStage.inPlay;
+    case 'CANCELLED':
+    case 'EXPIRED':
+      return f?.stakeHeld == true
+          ? PendingStage.refundPending
+          : PendingStage.cancellationPending;
+    default:
+      // COMPLETED, ABANDONED, or a status this app does not know: the match
+      // is over (or unknown), so never claim it is still in play.
+      return PendingStage.settlementPending;
+  }
+}
+
+/// The short headline for an outcome. A pending one says what it is waiting
+/// for, using [matchStatus] as well as the stake (see [pendingStage]).
+String bettingOutcomeLabel(
+  BettingOutcome outcome,
+  BettingFinancials? f,
+  String matchStatus,
+) {
   switch (outcome) {
     case BettingOutcome.win:
       return 'Won';
@@ -239,16 +294,19 @@ String bettingOutcomeLabel(BettingOutcome outcome, BettingFinancials? f) {
     case BettingOutcome.unresolved:
       return 'Under review';
     case BettingOutcome.pending:
-      switch (f?.stakeStatus) {
-        case 'PENDING':
-        case 'HELD':
+      switch (pendingStage(matchStatus, f)) {
+        case PendingStage.awaitingStakes:
           return 'Awaiting stakes';
-        case 'ACTIVE':
+        case PendingStage.inPlay:
           return 'In play';
-        case 'FAILED':
-          return 'Settlement under review';
-        default:
+        case PendingStage.settlementPending:
           return 'Settlement pending';
+        case PendingStage.refundPending:
+          return 'Refund pending';
+        case PendingStage.cancellationPending:
+          return 'Cancelled - settling';
+        case PendingStage.underReview:
+          return 'Settlement under review';
       }
   }
 }
@@ -276,7 +334,11 @@ String bettingFilterLabel(BettingOutcome outcome) {
 }
 
 /// One sentence on what happened to the money.
-String bettingOutcomeExplanation(BettingOutcome outcome, BettingFinancials? f) {
+String bettingOutcomeExplanation(
+  BettingOutcome outcome,
+  BettingFinancials? f,
+  String matchStatus,
+) {
   final currency = f?.currency ?? 'SLE';
   String money(String? minor) =>
       minor == null ? '-' : formatMinorAmount(minor, currency: currency);
@@ -300,18 +362,28 @@ String bettingOutcomeExplanation(BettingOutcome outcome, BettingFinancials? f) {
       return "This match's records are being reviewed. "
           'Amounts will appear once they are confirmed.';
     case BettingOutcome.pending:
-      switch (f?.stakeStatus) {
-        case 'PENDING':
-        case 'HELD':
-          return 'Waiting for every player to confirm their stake.';
-        case 'ACTIVE':
+      switch (pendingStage(matchStatus, f)) {
+        case PendingStage.awaitingStakes:
+          return f?.stakeHeld == true
+              ? 'Your stake is held. Waiting for every player to confirm '
+                    'theirs.'
+              : 'Waiting for every player, including you, to confirm their '
+                    'stake. Nothing has been taken from you yet.';
+        case PendingStage.inPlay:
           return 'The match is in play. Your stake is held until it ends.';
-        case 'FAILED':
+        case PendingStage.settlementPending:
+          return 'The match has ended and its result is being settled. '
+              'Your stake stays held until settlement completes; amounts '
+              'will appear then.';
+        case PendingStage.refundPending:
+          return 'The match was cancelled. Your stake is still held and will '
+              'be refunded in full.';
+        case PendingStage.cancellationPending:
+          return 'The match was cancelled before your stake was taken. '
+              'Nothing was charged; the cancellation is still being settled.';
+        case PendingStage.underReview:
           return 'Settlement did not complete and is being reviewed. '
               'Your stake stays held until it is resolved.';
-        default:
-          return 'The result is being settled. '
-              'Amounts will appear once settlement completes.';
       }
   }
 }

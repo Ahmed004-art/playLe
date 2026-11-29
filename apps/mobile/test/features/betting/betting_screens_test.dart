@@ -85,10 +85,14 @@ BettingHistoryPage _page(List<Map<String, dynamic>> items) =>
       nextCursor: null,
     );
 
-MatchInfo _match({String? winner, bool draw = false}) => MatchInfo(
+MatchInfo _match({
+  String? winner,
+  bool draw = false,
+  String status = 'COMPLETED',
+}) => MatchInfo(
   id: 'm1',
   gameId: 'tic_tac_toe',
-  status: 'COMPLETED',
+  status: status,
   stateVersion: 5,
   state: const {},
   winnerUserId: winner,
@@ -219,6 +223,92 @@ void main() {
         expect(find.text('Tic-Tac-Toe · vs Ada'), findsNWidgets(6));
       },
     );
+
+    testWidgets(
+      'finished matches still settling are never in play or awaiting stakes (M1)',
+      (tester) async {
+        final betting = FakeBettingRepository()
+          ..pages = [
+            _page([
+              // Completed, but settlement never ran: the stake is still ACTIVE.
+              bettingItemJson(
+                id: 'c',
+                outcome: 'PENDING',
+                winnerUserId: _me,
+                financial: financialJson(
+                  stakeStatus: 'ACTIVE',
+                  settlementStatus: null,
+                  settlementOutcome: null,
+                  pool: null,
+                  fee: null,
+                ),
+              ),
+              // Cancelled, my stake held, refund not yet run: stake PENDING.
+              bettingItemJson(
+                id: 'x',
+                status: 'CANCELLED',
+                outcome: 'PENDING',
+                financial: financialJson(
+                  stakeStatus: 'PENDING',
+                  settlementStatus: null,
+                  settlementOutcome: null,
+                  pool: null,
+                  fee: null,
+                ),
+              ),
+            ]),
+          ];
+        await _open(tester, betting: betting);
+
+        expect(find.text('Settlement pending'), findsOneWidget);
+        expect(find.text('Refund pending'), findsOneWidget);
+        expect(find.text('In play'), findsNothing);
+        expect(find.text('Awaiting stakes'), findsNothing);
+      },
+    );
+
+    testWidgets('an untaken stake is never shown as staked (L1)', (
+      tester,
+    ) async {
+      final betting = FakeBettingRepository()
+        ..pages = [
+          _page([
+            bettingItemJson(
+              id: 'w',
+              status: 'WAITING',
+              outcome: 'PENDING',
+              financial: financialJson(
+                stakeStatus: 'PENDING',
+                stakeHeld: false,
+                settlementStatus: null,
+                settlementOutcome: null,
+                pool: null,
+                fee: null,
+                stakeAmountMinor: '400',
+              ),
+            ),
+            bettingItemJson(
+              id: 'h',
+              status: 'WAITING',
+              outcome: 'PENDING',
+              financial: financialJson(
+                stakeStatus: 'PENDING',
+                settlementStatus: null,
+                settlementOutcome: null,
+                pool: null,
+                fee: null,
+                stakeAmountMinor: '500',
+              ),
+            ),
+          ]),
+        ];
+      await _open(tester, betting: betting);
+
+      expect(find.text('Le 4.00 stake (not yet taken)'), findsOneWidget);
+      expect(find.text('Le 4.00 staked'), findsNothing);
+      expect(find.text('Le 5.00 staked'), findsOneWidget);
+      expect(find.text('Awaiting stakes'), findsNWidgets(2));
+    });
 
     testWidgets('a free win never shows money', (tester) async {
       final betting = FakeBettingRepository()
@@ -387,6 +477,128 @@ void main() {
         expect(find.textContaining('Won'), findsOneWidget); // game result row
         expect(find.text('Not settled yet'), findsNWidgets(5));
         expect(find.textContaining('+Le'), findsNothing);
+      },
+    );
+
+    MatchFinancialInfo unsettled(String stakeStatus, {DateTime? myHeldAt}) =>
+        MatchFinancialInfo(
+          stake: MatchStakeInfo(
+            id: 's',
+            status: stakeStatus,
+            currency: 'SLE',
+            stakeAmountMinor: '1000',
+            poolAmountMinor: '2000',
+            players: [
+              MatchStakePlayerInfo(userId: _me, heldAt: myHeldAt),
+              MatchStakePlayerInfo(
+                userId: _other,
+                heldAt: DateTime.utc(2026, 11, 20),
+              ),
+            ],
+          ),
+          settlement: null,
+        );
+
+    testWidgets(
+      'a completed match with an ACTIVE stake is settlement pending (M1)',
+      (tester) async {
+        final matches = FakeMatchRepository()
+          ..matchToReturn = _match(winner: _me)
+          ..financialToReturn = unsettled(
+            'ACTIVE',
+            myHeldAt: DateTime.utc(2026, 11, 20),
+          );
+        await _open(
+          tester,
+          betting: FakeBettingRepository(),
+          matches: matches,
+          location: '/betting-history/m1',
+        );
+        expect(find.text('Settlement pending'), findsOneWidget);
+        expect(find.textContaining('has ended'), findsOneWidget);
+        expect(find.text('In play'), findsNothing);
+        expect(find.textContaining('in play'), findsNothing);
+        expect(find.text('Le 10.00'), findsOneWidget); // the held stake
+      },
+    );
+
+    testWidgets(
+      'a cancelled match with my stake still held is refund pending (M1)',
+      (tester) async {
+        final matches = FakeMatchRepository()
+          ..matchToReturn = _match(status: 'CANCELLED')
+          ..financialToReturn = unsettled(
+            'PENDING',
+            myHeldAt: DateTime.utc(2026, 11, 20),
+          );
+        await _open(
+          tester,
+          betting: FakeBettingRepository(),
+          matches: matches,
+          location: '/betting-history/m1',
+        );
+        expect(find.text('Refund pending'), findsOneWidget);
+        expect(find.textContaining('will be refunded'), findsOneWidget);
+        expect(find.text('Awaiting stakes'), findsNothing);
+        expect(find.textContaining('confirm'), findsNothing);
+      },
+    );
+
+    testWidgets('a stake not yet taken says so (L1)', (tester) async {
+      final matches = FakeMatchRepository()
+        ..matchToReturn = _match(status: 'WAITING')
+        ..financialToReturn = unsettled('PENDING');
+      await _open(
+        tester,
+        betting: FakeBettingRepository(),
+        matches: matches,
+        location: '/betting-history/m1',
+      );
+      expect(find.text('Awaiting stakes'), findsOneWidget);
+      expect(find.text('Le 10.00 (not yet taken)'), findsOneWidget);
+      expect(find.textContaining('Nothing has been taken'), findsOneWidget);
+    });
+
+    testWidgets(
+      'an unresolved completed settlement shows Under review and no amounts (L2)',
+      (tester) async {
+        final win = _settledWin();
+        final matches = FakeMatchRepository()
+          ..matchToReturn = _match(winner: _me)
+          ..financialToReturn = MatchFinancialInfo(
+            stake: win.stake,
+            // Completed, but my only entry contradicts the outcome.
+            settlement: SettlementInfo(
+              id: 'st',
+              outcome: 'DRAW',
+              status: 'COMPLETED',
+              currency: 'SLE',
+              poolAmountMinor: '2000',
+              platformFeeAmountMinor: '200',
+              entries: const [
+                SettlementEntryInfo(
+                  userId: _me,
+                  role: 'WINNER',
+                  availableDeltaMinor: '1800',
+                  heldDeltaMinor: '-1000',
+                ),
+              ],
+              completedAt: DateTime.utc(2026, 11, 20),
+            ),
+          );
+        await _open(
+          tester,
+          betting: FakeBettingRepository(),
+          matches: matches,
+          location: '/betting-history/m1',
+        );
+        // The headline plus the pool, fee, payout and net rows.
+        expect(find.text('Under review'), findsNWidgets(5));
+        expect(find.text('Not settled yet'), findsNothing);
+        for (final amount in ['Le 20.00', 'Le 2.00', 'Le 18.00', '+Le 8.00']) {
+          expect(find.text(amount), findsNothing);
+        }
+        expect(find.text('Le 10.00'), findsOneWidget); // the agreed stake only
       },
     );
 

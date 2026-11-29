@@ -86,6 +86,21 @@ list never disagrees with the outcome its rows show.
   - **Classification:** `describeFinancialOutcome` applies the same rules to the existing response.
   - **Content:** stake (and whether it was taken), pool, fee, payout, net, settlement status and date, and the game result shown separately from the money.
 
+**Pending wording** (`pendingStage`, from the review of PR #39) uses the match status first and the stake status second:
+
+| Pending stage | Label |
+|---|---|
+| waiting or ready | "Awaiting stakes" |
+| active | "In play" |
+| completed, abandoned or unknown | "Settlement pending" |
+| cancelled or expired, with the player's stake held | "Refund pending" |
+| cancelled or expired, with the stake never taken | "Cancelled - settling" |
+| failed settlement | "Settlement under review" |
+
+A finished match is never shown as in play or awaiting stakes while its settlement or refund is still to run.
+
+An untaken stake reads "(not yet taken)", never "staked". An unresolved outcome shows "Under review" in place of every outcome amount (pool, fee, payout, net).
+
 ## Consequences / limitations
 - **Two copies of the classification rules.** They exist once in TypeScript (the list) and once in Dart (the detail, from existing data). Both are tested on the same cases; a rule change must update both.
 - **Date filtering uses creation time.** The date filter and the row date use when the match was created, not when it was settled. A match spanning midnight is filed under the day it started.

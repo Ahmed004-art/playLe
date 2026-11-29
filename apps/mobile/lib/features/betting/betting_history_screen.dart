@@ -332,7 +332,11 @@ class _BettingTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        bettingOutcomeLabel(outcome, financial),
+                        bettingOutcomeLabel(
+                          outcome,
+                          financial,
+                          item.entry.match.status,
+                        ),
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: color,
                         ),
