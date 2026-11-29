@@ -18,16 +18,28 @@ class NotificationsController extends ChangeNotifier {
   final WebSocketClient _webSocketClient;
   final _alerts = StreamController<AppNotification>.broadcast();
   void Function()? _unsubscribe;
+  void Function()? _unsubscribeConnected;
+
+  /// Kinds that go to the inbox and badge but get no pop-up, because the app
+  /// already takes the player into the match when they happen (Phase 14.3.1).
+  static const silentKinds = {'MATCH_FOUND', 'CHALLENGE_ACCEPTED'};
 
   int _unreadCount = 0;
   int get unreadCount => _unreadCount;
 
-  /// Each notification pushed while the app is open, for an in-app alert.
+  /// Each notification pushed while the app is open that deserves an in-app
+  /// alert (not [silentKinds]).
   Stream<AppNotification> get alerts => _alerts.stream;
 
   /// Call when a session starts. Idempotent.
   Future<void> start() async {
     _unsubscribe ??= _webSocketClient.on('notification:new', _onPush);
+    // The server sends `connected` each time a socket (re)authenticates:
+    // catch up on anything pushed while the connection was down.
+    _unsubscribeConnected ??= _webSocketClient.on(
+      'connected',
+      (_) => refreshCount(),
+    );
     await refreshCount();
   }
 
@@ -35,6 +47,8 @@ class NotificationsController extends ChangeNotifier {
   void stop() {
     _unsubscribe?.call();
     _unsubscribe = null;
+    _unsubscribeConnected?.call();
+    _unsubscribeConnected = null;
     _setCount(0);
   }
 
@@ -64,7 +78,10 @@ class NotificationsController extends ChangeNotifier {
     final raw = data['notification'];
     if (raw is Map<String, dynamic>) {
       try {
-        _alerts.add(AppNotification.fromJson(raw));
+        final notification = AppNotification.fromJson(raw);
+        if (!silentKinds.contains(notification.kind)) {
+          _alerts.add(notification);
+        }
       } catch (e) {
         AppLogger.instance.warning('Ignoring a malformed notification: $e');
       }
@@ -80,6 +97,7 @@ class NotificationsController extends ChangeNotifier {
   @override
   void dispose() {
     _unsubscribe?.call();
+    _unsubscribeConnected?.call();
     _alerts.close();
     super.dispose();
   }

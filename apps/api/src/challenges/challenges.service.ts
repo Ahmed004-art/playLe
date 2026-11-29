@@ -114,30 +114,39 @@ export class ChallengesService {
       infer: true,
     });
 
-    const challenge = await this.prisma.challenge.create({
-      data: {
-        gameId,
-        challengerId,
-        opponentId: opponentUserId,
-        expiresAt: new Date(Date.now() + expiryMs),
-        stakeAmountMinor: stake?.amountMinor,
-        stakeCurrency: stake?.currency,
+    // The challenge and its notification commit together (ADR-033).
+    const { challenge, notifications } = await this.prisma.$transaction(
+      async (tx) => {
+        const created = await tx.challenge.create({
+          data: {
+            gameId,
+            challengerId,
+            opponentId: opponentUserId,
+            expiresAt: new Date(Date.now() + expiryMs),
+            stakeAmountMinor: stake?.amountMinor,
+            stakeCurrency: stake?.currency,
+          },
+        });
+        const written = await this.inbox.writeInTx(tx, [
+          {
+            userId: opponentUserId,
+            kind: 'CHALLENGE_RECEIVED',
+            dedupeKey: `challenge:${created.id}:received`,
+            actorUserId: challengerId,
+            challengeId: created.id,
+            data: { gameId },
+          },
+        ]);
+        return { challenge: created, notifications: written };
       },
-    });
+    );
 
     this.emitter.emitToUser(opponentUserId, 'challenge:received', {
       challengeId: challenge.id,
       gameId,
       challengerId,
     });
-    await this.inbox.notify({
-      userId: opponentUserId,
-      kind: 'CHALLENGE_RECEIVED',
-      dedupeKey: `challenge:${challenge.id}:received`,
-      actorUserId: challengerId,
-      challengeId: challenge.id,
-      data: { gameId },
-    });
+    await this.inbox.pushCreated(notifications);
 
     return challenge;
   }
@@ -244,10 +253,22 @@ export class ChallengesService {
           : undefined,
       );
 
-      return tx.challenge.update({
+      const updated = await tx.challenge.update({
         where: { id: challengeId },
         data: { matchId: match.id },
       });
+      const notifications = await this.inbox.writeInTx(tx, [
+        {
+          userId: challenge.challengerId,
+          kind: 'CHALLENGE_ACCEPTED',
+          dedupeKey: `challenge:${challengeId}:accepted`,
+          actorUserId: challenge.opponentId,
+          challengeId,
+          matchId: match.id,
+          data: { gameId: challenge.gameId },
+        },
+      ]);
+      return { challenge: updated, notifications };
     });
 
     if ('blocked' in outcome) {
@@ -263,7 +284,7 @@ export class ChallengesService {
       // never reveals that a block exists.
       throw new ConflictException('This challenge is no longer pending');
     }
-    const resolved = outcome;
+    const resolved = outcome.challenge;
 
     // Emitted only after the transaction has actually committed — a
     // client must never be told a challenge resolved into a match that
@@ -279,15 +300,7 @@ export class ChallengesService {
       status: 'ACCEPTED',
       matchId: resolved.matchId,
     });
-    await this.inbox.notify({
-      userId: challenge.challengerId,
-      kind: 'CHALLENGE_ACCEPTED',
-      dedupeKey: `challenge:${challengeId}:accepted`,
-      actorUserId: challenge.opponentId,
-      challengeId,
-      matchId: resolved.matchId,
-      data: { gameId: challenge.gameId },
-    });
+    await this.inbox.pushCreated(outcome.notifications);
 
     return resolved;
   }

@@ -1,8 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import {
+import type {
+  InboxNotification,
+  InboxNotificationKind,
   Prisma,
-  type InboxNotification,
-  type InboxNotificationKind,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js';
@@ -10,7 +10,7 @@ import { ProfilesService } from '../users/profiles.service.js';
 import type { CursorPage } from '../common/dto/pagination.dto.js';
 import type { InboxNotificationDto } from './dto/inbox.dto.js';
 
-/** One notification to create (see `InboxService.notify`). */
+/** One notification to create (see `InboxService.writeInTx`). */
 export interface NewInboxNotification {
   userId: string;
   kind: InboxNotificationKind;
@@ -26,23 +26,31 @@ export interface NewInboxNotification {
 export type MatchOutcome = 'WON' | 'LOST' | 'DRAW' | 'NO_RESULT';
 
 /**
- * The in-app notification inbox (Phase 14.3 - ADR-033).
+ * The in-app notification inbox (Phase 14.3 - ADR-033; transactional since
+ * Phase 14.3.1).
  *
- * **Creation never breaks the action that caused it.** Callers invoke
- * `notify` only after their own transaction has committed, and `notify`
- * swallows (and logs) every failure, so a notification problem can never fail
- * or roll back matchmaking, a challenge, a friendship or settlement.
+ * **The inbox table is its own outbox.** A notification is written inside the
+ * same database transaction as the action that causes it (`writeInTx`), so
+ * the two commit together or not at all: a crash after commit cannot lose the
+ * notification, and an action that rolls back leaves none behind. The
+ * realtime push happens only after commit (`pushCreated`) and is best-effort:
+ * a lost push costs an alert, never the notification.
  *
- * **Idempotent.** Each row carries a `dedupeKey` unique per recipient; an
- * event delivered twice (a retried request, a sweep tick and a command racing
- * to finish the same match) hits the unique index and is skipped, and only a
- * row actually created is pushed to the recipient.
+ * **The insert can never break the action.** It runs under a savepoint: if it
+ * fails, only the savepoint is rolled back - PostgreSQL would otherwise abort
+ * the whole transaction - and the action carries on without the
+ * notification.
+ *
+ * **Idempotent under concurrency.** Rows are inserted with
+ * `ON CONFLICT DO NOTHING` on the unique `(userId, dedupeKey)` index, so the
+ * same event delivered twice - in sequence or by two transactions at once -
+ * yields one row, and only rows actually inserted are pushed.
  *
  * **Private.** Every read is scoped to the authenticated recipient. Rows
  * store ids and small facts only; the other player's name is resolved at read
  * time through `ProfilesService.getSummaries`, so the block and
  * account-status rules apply. A notification whose actor has a block with the
- * recipient, in either direction, is not shown or counted at all.
+ * recipient, in either direction, is not shown, counted or pushed.
  */
 @Injectable()
 export class InboxService {
@@ -54,93 +62,124 @@ export class InboxService {
     private readonly profiles: ProfilesService,
   ) {}
 
-  // ---- creation --------------------------------------------------------------
+  // ---- creation (inside the action's transaction) ----------------------------
 
-  /** Best-effort and idempotent; never throws. */
-  async notify(...items: NewInboxNotification[]): Promise<void> {
-    for (const item of items) {
-      try {
-        const row = await this.prisma.inboxNotification.create({
-          data: {
-            userId: item.userId,
-            kind: item.kind,
-            dedupeKey: item.dedupeKey,
-            actorUserId: item.actorUserId ?? null,
-            matchId: item.matchId ?? null,
-            challengeId: item.challengeId ?? null,
-            data: item.data ?? {},
-          },
-        });
-        await this.push(row);
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002'
-        ) {
-          continue; // Already notified: the event was delivered before.
-        }
-        this.logger.warn(
-          `Could not create ${item.kind} notification for ${item.userId}: ${String(error)}`,
-        );
-      }
+  /**
+   * Inserts `items` in the caller's transaction, under a savepoint, skipping
+   * any that already exist. Returns the rows actually inserted, for
+   * `pushCreated` after the transaction commits. Never throws.
+   */
+  async writeInTx(
+    tx: Prisma.TransactionClient,
+    items: NewInboxNotification[],
+  ): Promise<InboxNotification[]> {
+    if (items.length === 0) return [];
+    await tx.$executeRawUnsafe('SAVEPOINT inbox_write');
+    try {
+      const rows = await tx.inboxNotification.createManyAndReturn({
+        data: items.map((item) => ({
+          userId: item.userId,
+          kind: item.kind,
+          dedupeKey: item.dedupeKey,
+          actorUserId: item.actorUserId ?? null,
+          matchId: item.matchId ?? null,
+          challengeId: item.challengeId ?? null,
+          data: item.data ?? {},
+        })),
+        skipDuplicates: true,
+      });
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT inbox_write');
+      return rows;
+    } catch (error) {
+      // Undo only the failed insert; the action's own writes stand.
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT inbox_write');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT inbox_write');
+      this.logger.warn(
+        `Could not write ${items.map((i) => i.kind).join(', ')} notifications: ${String(error)}`,
+      );
+      return [];
     }
   }
 
   /**
-   * A result notification for every player of a finished match. Reads the
-   * match's own stored result; never touches stakes or settlement. Safe to
-   * call from every path that ends a match - each player gets one.
+   * A result notification for every player of a finished match, written in
+   * the transaction that finished it. Reads the match as that transaction now
+   * sees it; never touches stakes or settlement.
    */
-  async notifyMatchResult(matchId: string): Promise<void> {
-    try {
-      const match = await this.prisma.match.findUnique({
-        where: { id: matchId },
-        include: { players: true },
-      });
-      if (!match || !['COMPLETED', 'ABANDONED'].includes(match.status)) {
-        return;
-      }
-      const ids = match.players.map((p) => p.userId);
-      await this.notify(
-        ...ids.map((userId) => {
-          const others = ids.filter((id) => id !== userId);
-          const outcome: MatchOutcome = match.resultIsDraw
-            ? 'DRAW'
-            : match.winnerUserId === null
-              ? 'NO_RESULT'
-              : match.winnerUserId === userId
-                ? 'WON'
-                : 'LOST';
-          return {
-            userId,
-            kind: 'MATCH_RESULT' as const,
-            dedupeKey: `match:${matchId}:result`,
-            actorUserId: others.length === 1 ? others[0] : null,
-            matchId,
-            data: {
-              gameId: match.gameId,
-              outcome,
-              terminationReason: match.terminationReason,
-              players: ids.length,
-            },
-          };
-        }),
-      );
-    } catch (error) {
-      this.logger.warn(
-        `Could not create result notifications for match ${matchId}: ${String(error)}`,
-      );
+  async writeMatchResultInTx(
+    tx: Prisma.TransactionClient,
+    matchId: string,
+  ): Promise<InboxNotification[]> {
+    const match = await tx.match.findUnique({
+      where: { id: matchId },
+      include: { players: true },
+    });
+    if (!match || !['COMPLETED', 'ABANDONED'].includes(match.status)) {
+      return [];
     }
+    const ids = match.players.map((p) => p.userId);
+    return this.writeInTx(
+      tx,
+      ids.map((userId) => {
+        const others = ids.filter((id) => id !== userId);
+        const outcome: MatchOutcome = match.resultIsDraw
+          ? 'DRAW'
+          : match.winnerUserId === null
+            ? 'NO_RESULT'
+            : match.winnerUserId === userId
+              ? 'WON'
+              : 'LOST';
+        return {
+          userId,
+          kind: 'MATCH_RESULT' as const,
+          dedupeKey: `match:${matchId}:result`,
+          actorUserId: others.length === 1 ? others[0] : null,
+          matchId,
+          data: {
+            gameId: match.gameId,
+            outcome,
+            terminationReason: match.terminationReason,
+            players: ids.length,
+          },
+        };
+      }),
+    );
   }
 
-  /** `notification:new` to the recipient, with the same view the API gives. */
-  private async push(row: InboxNotification): Promise<void> {
-    const [view] = await this.toViews(row.userId, [row]);
-    if (!view) return; // Hidden by a block: nothing to show.
-    this.emitter.emitToUser(row.userId, 'notification:new', {
-      notification: view,
-      unreadCount: await this.unreadCount(row.userId),
-    });
+  // ---- realtime (after commit) -------------------------------------------------
+
+  /**
+   * `notification:new` for each row a committed transaction inserted, with
+   * the same view the API gives and the new unread count. Best-effort and
+   * never throws. Skips a recipient who is not ACTIVE (a suspended player's
+   * still-open socket gets nothing) and a notification hidden by a block.
+   */
+  async pushCreated(rows: InboxNotification[]): Promise<void> {
+    if (rows.length === 0) return;
+    try {
+      const active = new Set(
+        (
+          await this.prisma.user.findMany({
+            where: {
+              id: { in: [...new Set(rows.map((r) => r.userId))] },
+              status: 'ACTIVE',
+            },
+            select: { id: true },
+          })
+        ).map((u) => u.id),
+      );
+      for (const row of rows) {
+        if (!active.has(row.userId)) continue;
+        const [view] = await this.toViews(row.userId, [row]);
+        if (!view) continue; // Hidden by a block: nothing to show.
+        this.emitter.emitToUser(row.userId, 'notification:new', {
+          notification: view,
+          unreadCount: await this.unreadCount(row.userId),
+        });
+      }
+    } catch (error) {
+      this.logger.warn(`Could not push notifications: ${String(error)}`);
+    }
   }
 
   // ---- reading ---------------------------------------------------------------

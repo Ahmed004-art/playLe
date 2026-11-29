@@ -1,7 +1,8 @@
 # ADR-033: Notification centre
 
 ## Status
-Accepted (2026-11-29). Phase 14.3, approved by the owner.
+Accepted (2026-11-29). Phase 14.3, approved by the owner; creation made
+transactional in Phase 14.3.1 (see "Creation").
 
 ## Context
 Realtime events (friend requests, challenges, match found, match state)
@@ -29,27 +30,51 @@ recipient per event:
 Indexes: `(userId, createdAt)`, `(userId, readAt)`, unique
 `(userId, dedupeKey)`. One additive migration (a new enum and table).
 
-### Creation: idempotent and never in the way
-`InboxService.notify` is called **after** the action's own transaction has
-committed, next to the realtime emit that already followed it:
+### Creation: in the action's own transaction (Phase 14.3.1)
+The inbox table is its own transactional outbox. Each action writes its
+notifications **inside the same database transaction** as the action
+(`InboxService.writeInTx`), and they commit or roll back together:
 
 - friend request sent -> recipient; crossed request or accept -> sender;
-- challenge created -> opponent; challenge accepted -> challenger (with the
-  match);
+- challenge created -> opponent (creation now runs in a small transaction);
+  challenge accepted -> challenger, with the match;
 - matchmaking forms a match -> every player;
-- a match finishes -> every player (`notifyMatchResult`), from each of the
-  four paths that emit `match:completed`: a command, a turn timeout, a
-  two-player disconnect, a multi-player disconnect.
+- a match finishes -> every player (`writeMatchResultInTx`), on all four
+  paths that end a match: a command (move, resignation, agreed draw), a turn
+  timeout, a two-player disconnect (its conditional update now runs in a small
+  transaction) and a multi-player disconnect. In the command path the result
+  rows are written before the command row, the transaction's last write.
 
-It never throws: every error is logged and swallowed, so a notification
-failure cannot fail or roll back matchmaking, a challenge, a friendship or
-settlement (an e2e test makes the insert fail and checks the challenge,
-accept and resignation all still succeed). Duplicates hit the unique index
-and are skipped, so a retried request, or a sweep and a command racing to
-finish the same match, produce one notification per recipient; only a row
-actually created is pushed. The result outcome (`WON`/`LOST`/`DRAW`/
-`NO_RESULT`) is read from the match's own stored result; stakes and
-settlement are not read or written.
+**Savepoint.** The insert runs under `SAVEPOINT inbox_write`. If it fails,
+`ROLLBACK TO SAVEPOINT` undoes only the insert - without it PostgreSQL would
+abort the whole transaction - and the action commits without its
+notification (logged). The insert is a `createManyAndReturn` with
+`skipDuplicates`, i.e. `INSERT ... ON CONFLICT DO NOTHING RETURNING`, on the
+unique `(userId, dedupeKey)` index: a duplicate is not an error and does not
+need the savepoint, and concurrent transactions delivering the same event
+yield exactly one row (the later one waits on the index, then skips).
+
+**After commit.** `pushCreated` sends `notification:new` for the rows the
+transaction actually inserted (never for a rolled-back attempt), with the
+view and unread count. It is best-effort and never throws; it skips a
+recipient who is not ACTIVE (a suspended player's open socket gets nothing)
+and a notification hidden by a block. A lost push costs only an alert: the
+inbox and count are right on the next read, and the app refreshes its count
+whenever the socket reconnects.
+
+The match-result outcome is read from the match as the finishing transaction
+sees it; stakes and settlement are not read or written, and settlement still
+runs after commit exactly as before.
+
+**Evidence** (`test/inbox.e2e-spec.ts`): with every post-commit step made to
+throw (a simulated crash), the application is restarted over the same
+database and every notification - friend request, challenge, accept,
+resignation, turn timeout, disconnect - is there; a forced failure of the
+command row rolls back the match and leaves no result notification; a
+database trigger making the notification insert fail leaves the challenge,
+accept and resignation committed with no notification and no push; four
+concurrent first deliveries insert one row returned to one writer; five
+concurrent challenges and five concurrent friend requests each notify.
 
 ### Reading: private, block-aware
 `/notifications` routes act only on the authenticated caller - there is no
@@ -80,9 +105,14 @@ lists, pages, marks one or all read; the Account screen's app bar has a bell
 with the unread badge.
 
 ## Consequences / limitations
-- Creation happens after commit and is best-effort: if the process dies in
-  between, that one notification is lost (the action itself is not). A
-  transactional outbox would close this; not built.
+- The savepoint protects against a failed insert, but a notification write is
+  still a statement inside the action's transaction: it adds a little time to
+  it, and a database failure severe enough to break the whole transaction
+  affects the action and its notification alike (as it would anyway).
+- Only the realtime push is outside the transaction; it is not retried. The
+  inbox and the reconnect refresh make up for a missed alert.
+- Match-found and challenge-accepted notifications are kept in the inbox and
+  badge but get no pop-up: the app already takes the player into the match.
 - No push notifications, email or SMS: an alert appears only while the app is
   open; the inbox catches up the rest.
 - Notifications are kept indefinitely; there is no retention or pruning yet.

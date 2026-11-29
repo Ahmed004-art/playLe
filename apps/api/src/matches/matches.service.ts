@@ -11,6 +11,7 @@ import {
   type Match,
   type MatchCommand,
   type MatchPlayer,
+  type InboxNotification,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { GameRegistry } from '../games/game-registry.service.js';
@@ -306,9 +307,12 @@ export class MatchesService {
     );
 
     let completedResult: { completed: boolean } | undefined;
+    // MATCH_RESULT rows written in the transaction, pushed after commit.
+    let resultNotifications: InboxNotification[] = [];
 
     try {
       const { command, match } = await this.prisma.$transaction(async (tx) => {
+        resultNotifications = [];
         // Lock first, then read via the typed API — avoids any ambiguity
         // parsing JSON/enum columns out of a raw query result.
         await tx.$executeRaw`SELECT 1 FROM matches WHERE id = ${matchId} FOR UPDATE`;
@@ -378,6 +382,12 @@ export class MatchesService {
                 match,
               };
             }
+            if (outcome.kind === 'finished') {
+              resultNotifications = await this.inbox.writeMatchResultInTx(
+                tx,
+                matchId,
+              );
+            }
             const command = await tx.matchCommand.create({
               data: {
                 id: commandId,
@@ -408,6 +418,10 @@ export class MatchesService {
               pendingDrawOfferExpiresAt: null,
             },
           });
+          resultNotifications = await this.inbox.writeMatchResultInTx(
+            tx,
+            matchId,
+          );
           const command = await tx.matchCommand.create({
             data: {
               id: commandId,
@@ -500,6 +514,10 @@ export class MatchesService {
                 pendingDrawOfferExpiresAt: null,
               },
             });
+            resultNotifications = await this.inbox.writeMatchResultInTx(
+              tx,
+              matchId,
+            );
             const command = await tx.matchCommand.create({
               data: {
                 id: commandId,
@@ -588,6 +606,12 @@ export class MatchesService {
           },
         });
 
+        if (result) {
+          resultNotifications = await this.inbox.writeMatchResultInTx(
+            tx,
+            matchId,
+          );
+        }
         const command = await tx.matchCommand.create({
           data: {
             id: commandId,
@@ -627,8 +651,8 @@ export class MatchesService {
         // which already correctly reflects the real, authoritative game
         // outcome.
         await this.settlementService.settle(matchId).catch(() => {});
-        // Best-effort, idempotent, after the result is committed (ADR-033).
-        await this.inbox.notifyMatchResult(matchId);
+        // Written in the transaction above; pushed now it has committed.
+        await this.inbox.pushCreated(resultNotifications);
       }
 
       return command;

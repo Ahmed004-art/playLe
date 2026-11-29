@@ -251,15 +251,28 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
         (p) => p.userId !== player.userId && p.disconnectedAt === null,
       );
 
-      const { count } = await this.prisma.match.updateMany({
-        where: { id: player.matchId, status: 'ACTIVE' },
-        data: {
-          status: 'ABANDONED',
-          terminationReason: 'ABANDONED_DISCONNECT',
-          completedAt: new Date(),
-          winnerUserId: stillConnectedOpponent?.userId,
+      // The abandonment and every player's MATCH_RESULT commit together
+      // (ADR-033). The conditional update is unchanged.
+      const { count, notifications } = await this.prisma.$transaction(
+        async (tx) => {
+          const updated = await tx.match.updateMany({
+            where: { id: player.matchId, status: 'ACTIVE' },
+            data: {
+              status: 'ABANDONED',
+              terminationReason: 'ABANDONED_DISCONNECT',
+              completedAt: new Date(),
+              winnerUserId: stillConnectedOpponent?.userId,
+            },
+          });
+          return {
+            count: updated.count,
+            notifications:
+              updated.count > 0
+                ? await this.inbox.writeMatchResultInTx(tx, player.matchId)
+                : [],
+          };
         },
-      });
+      );
 
       if (count > 0) {
         this.emitter.emitToMatch(player.matchId, 'match:completed', {
@@ -280,7 +293,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
               `Settlement failed for abandoned match ${player.matchId}: ${String(error)}`,
             );
           });
-        await this.inbox.notifyMatchResult(player.matchId);
+        await this.inbox.pushCreated(notifications);
       }
     }
   }
@@ -335,7 +348,11 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
             turnDeadlineAt: null,
           },
         });
-        return { match: abandoned, completed: true };
+        return {
+          match: abandoned,
+          completed: true,
+          notifications: await this.inbox.writeMatchResultInTx(tx, matchId),
+        };
       }
 
       const eliminated = await eliminatePlayerLocked({
@@ -352,6 +369,10 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
         : {
             match: eliminated.match,
             completed: eliminated.kind === 'finished',
+            notifications:
+              eliminated.kind === 'finished'
+                ? await this.inbox.writeMatchResultInTx(tx, matchId)
+                : [],
           };
     }, MATCH_TRANSACTION_OPTIONS);
 
@@ -377,7 +398,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
         `Settlement failed for abandoned match ${matchId}: ${String(error)}`,
       );
     });
-    await this.inbox.notifyMatchResult(matchId);
+    await this.inbox.pushCreated(outcome.notifications);
   }
 
   /** The room's view after an elimination that did not end the match. */
@@ -461,6 +482,10 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
           : {
               match: eliminated.match,
               completed: eliminated.kind === 'finished',
+              notifications:
+                eliminated.kind === 'finished'
+                  ? await this.inbox.writeMatchResultInTx(tx, matchId)
+                  : [],
             };
       }
 
@@ -483,7 +508,11 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
           pendingDrawOfferExpiresAt: null,
         },
       });
-      return { match: updated, completed: true };
+      return {
+        match: updated,
+        completed: true,
+        notifications: await this.inbox.writeMatchResultInTx(tx, matchId),
+      };
     }, MATCH_TRANSACTION_OPTIONS);
 
     if (outcome && !outcome.completed) {
@@ -504,7 +533,7 @@ export class MatchTimeoutService implements OnModuleInit, OnModuleDestroy {
           `Settlement failed for turn-timed-out match ${matchId}: ${String(error)}`,
         );
       });
-      await this.inbox.notifyMatchResult(matchId);
+      await this.inbox.pushCreated(outcome.notifications);
     }
   }
 

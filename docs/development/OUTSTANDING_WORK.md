@@ -833,8 +833,10 @@ for stakes expires with the usual refunds. No senior-admin role: admin
 accounts cannot be suspended from the dashboard. **Owner**: project owner.
 
 ### 39. Notification centre limitations (Phase 14.3)
-**Status**: Open, accepted for this milestone (ADR-033). In-app notifications
-are created after the action commits, best-effort: a crash in between loses
-that one notification (a transactional outbox would close it). No push, email
-or SMS delivery, so alerts appear only while the app is open. Notifications
-are kept indefinitely (no retention or pruning). **Owner**: project owner.
+**Status**: Partly closed in Phase 14.3.1 (ADR-033). Notifications are now
+written in the action's own transaction under a savepoint, so a crash after
+commit no longer loses one, and a rolled-back action leaves none; the badge
+refreshes on reconnect; suspended recipients get no pushes. Still open: no
+push, email or SMS delivery (alerts only while the app is open); the realtime
+push itself is best-effort and not retried; notifications are kept
+indefinitely (no retention or pruning). **Owner**: project owner.

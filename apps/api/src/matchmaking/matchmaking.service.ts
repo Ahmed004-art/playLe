@@ -4,7 +4,7 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
-import type { User } from '@prisma/client';
+import type { InboxNotification, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
 import { GamesService } from '../games/games.service.js';
@@ -148,10 +148,32 @@ export class MatchmakingService {
     await redis.hdel(QUEUED_USERS_KEY, ...popped);
 
     let match;
+    let notifications: InboxNotification[];
     try {
-      match = await this.prisma.$transaction((tx) =>
-        this.matchesService.createMatchGuarded(game, popped, tx, stake),
-      );
+      // The match and every player's MATCH_FOUND commit together (ADR-033).
+      ({ match, notifications } = await this.prisma.$transaction(async (tx) => {
+        const created = await this.matchesService.createMatchGuarded(
+          game,
+          popped,
+          tx,
+          stake,
+        );
+        const written = await this.inbox.writeInTx(
+          tx,
+          popped.map((matchedUserId) => {
+            const others = popped.filter((id) => id !== matchedUserId);
+            return {
+              userId: matchedUserId,
+              kind: 'MATCH_FOUND' as const,
+              dedupeKey: `match:${created.id}:found`,
+              actorUserId: others.length === 1 ? others[0] : null,
+              matchId: created.id,
+              data: { gameId: game.id, players: popped.length },
+            };
+          }),
+        );
+        return { match: created, notifications: written };
+      }));
     } catch (error) {
       if (!(error instanceof ConflictException)) throw error;
       // Redis and Postgres are different consistency boundaries (ADR-024)
@@ -200,19 +222,7 @@ export class MatchmakingService {
         gameId: game.id,
       });
     }
-    await this.inbox.notify(
-      ...popped.map((matchedUserId) => {
-        const others = popped.filter((id) => id !== matchedUserId);
-        return {
-          userId: matchedUserId,
-          kind: 'MATCH_FOUND' as const,
-          dedupeKey: `match:${match.id}:found`,
-          actorUserId: others.length === 1 ? others[0] : null,
-          matchId: match.id,
-          data: { gameId: game.id, players: popped.length },
-        };
-      }),
-    );
+    await this.inbox.pushCreated(notifications);
 
     return { status: 'MATCHED', matchId: match.id };
   }
