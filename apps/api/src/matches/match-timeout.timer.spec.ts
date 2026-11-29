@@ -18,6 +18,7 @@ describe('MatchTimeoutService timer', () => {
       {} as never,
       {} as never,
       configService as never,
+      {} as never, // InboxService (not reached here)
     );
     return { service, configService };
   }

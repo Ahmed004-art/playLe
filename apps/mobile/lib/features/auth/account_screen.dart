@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/notifications/notifications_controller.dart';
 import '../../core/widgets/player_avatar.dart';
+import '../notifications/notifications_screen.dart';
 import 'verification_dialog.dart';
 
 /// The authenticated landing screen — a minimal hub linking out to
@@ -17,14 +19,27 @@ import 'verification_dialog.dart';
 /// makes it possible to test routing and this screen together with a fake
 /// controller, with no GetIt registration required.
 class AccountScreen extends StatelessWidget {
-  const AccountScreen({super.key, required this.authController});
+  const AccountScreen({
+    super.key,
+    required this.authController,
+    this.notificationsController,
+  });
 
   final AuthController authController;
+
+  /// Shows the notification bell and its unread badge (Phase 14.3).
+  final NotificationsController? notificationsController;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('PlayLe')),
+      appBar: AppBar(
+        title: const Text('PlayLe'),
+        actions: [
+          if (notificationsController case final controller?)
+            NotificationBell(controller: controller),
+        ],
+      ),
       body: ListenableBuilder(
         listenable: authController,
         builder: (context, _) {

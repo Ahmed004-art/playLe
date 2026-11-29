@@ -361,6 +361,12 @@ this repository.
   touching money or results), enable or disable games, and browse a filterable
   audit log; match creation now refuses a disabled game or a non-active
   player. See [ADR-032](docs/decisions/ADR-032-admin-user-management.md).
+- **Phase 14.3 - Notification centre**: a persistent in-app inbox for friend
+  requests, challenges, match found and match results, created idempotently
+  after each action commits (never able to break it), private to the
+  recipient and block-aware; unread badge and app-wide alerts in the mobile
+  app. No push, email or SMS yet. See
+  [ADR-033](docs/decisions/ADR-033-notification-centre.md).
 - Phases after 12 are not yet defined/scheduled. Each phase is specified
   explicitly before implementation begins — see `CLAUDE.md`, "Phase
   Discipline".

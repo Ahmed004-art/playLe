@@ -1,3 +1,4 @@
+import { InboxModule } from '../inbox/inbox.module.js';
 import { Module } from '@nestjs/common';
 import { MatchmakingService } from './matchmaking.service.js';
 import { MatchmakingController } from './matchmaking.controller.js';
@@ -10,6 +11,7 @@ import { MatchStakesModule } from '../match-stakes/match-stakes.module.js';
 
 @Module({
   imports: [
+    InboxModule,
     AuthModule,
     GamesModule,
     MatchesModule,

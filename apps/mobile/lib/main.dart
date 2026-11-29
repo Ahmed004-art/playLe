@@ -4,6 +4,7 @@ import 'app.dart';
 import 'core/auth/auth_controller.dart';
 import 'core/auth/auth_state.dart';
 import 'core/di/service_locator.dart';
+import 'core/notifications/notifications_controller.dart';
 import 'core/realtime/realtime_connection_manager.dart';
 
 Future<void> main() async {
@@ -12,6 +13,7 @@ Future<void> main() async {
 
   final authController = sl<AuthController>();
   final realtime = sl<RealtimeConnectionManager>();
+  final notifications = sl<NotificationsController>();
 
   // Keep the realtime connection's lifetime tied to having a session at
   // all — `AuthController` itself stays free of any realtime-specific
@@ -20,8 +22,10 @@ Future<void> main() async {
     switch (authController.state) {
       case AuthAuthenticated():
         realtime.connect();
+        notifications.start();
       case AuthUnauthenticated():
         realtime.disconnect();
+        notifications.stop();
       case AuthMfaChallenge():
       case AuthUnknown():
         break;

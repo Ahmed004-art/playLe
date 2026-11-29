@@ -1,3 +1,4 @@
+import { InboxService } from '../inbox/inbox.service.js';
 import {
   BadRequestException,
   ConflictException,
@@ -70,6 +71,7 @@ export class MatchmakingService {
     private readonly emitter: RealtimeEmitterService,
     private readonly presenceService: PresenceService,
     private readonly matchStakesService: MatchStakesService,
+    private readonly inbox: InboxService,
   ) {}
 
   async join(
@@ -198,6 +200,19 @@ export class MatchmakingService {
         gameId: game.id,
       });
     }
+    await this.inbox.notify(
+      ...popped.map((matchedUserId) => {
+        const others = popped.filter((id) => id !== matchedUserId);
+        return {
+          userId: matchedUserId,
+          kind: 'MATCH_FOUND' as const,
+          dedupeKey: `match:${match.id}:found`,
+          actorUserId: others.length === 1 ? others[0] : null,
+          matchId: match.id,
+          data: { gameId: game.id, players: popped.length },
+        };
+      }),
+    );
 
     return { status: 'MATCHED', matchId: match.id };
   }

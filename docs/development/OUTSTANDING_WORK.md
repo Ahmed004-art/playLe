@@ -831,3 +831,10 @@ ACTIVE match ends under the existing rules (normally a turn-timeout loss,
 settled as usual; elimination in 3-4 player Ludo), and a staked match WAITING
 for stakes expires with the usual refunds. No senior-admin role: admin
 accounts cannot be suspended from the dashboard. **Owner**: project owner.
+
+### 39. Notification centre limitations (Phase 14.3)
+**Status**: Open, accepted for this milestone (ADR-033). In-app notifications
+are created after the action commits, best-effort: a crash in between loses
+that one notification (a transactional outbox would close it). No push, email
+or SMS delivery, so alerts appear only while the app is open. Notifications
+are kept indefinitely (no retention or pruning). **Owner**: project owner.

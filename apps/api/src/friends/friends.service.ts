@@ -1,3 +1,4 @@
+import { InboxService } from '../inbox/inbox.service.js';
 import {
   BadRequestException,
   ConflictException,
@@ -105,6 +106,7 @@ export class FriendsService {
     private readonly blocksService: BlocksService,
     private readonly presenceService: PresenceService,
     private readonly emitter: RealtimeEmitterService,
+    private readonly inbox: InboxService,
   ) {}
 
   /**
@@ -195,10 +197,22 @@ export class FriendsService {
           friend: outcome.request.addressee,
         },
       );
+      await this.inbox.notify({
+        userId: outcome.request.requesterId,
+        kind: 'FRIEND_REQUEST_ACCEPTED',
+        dedupeKey: `friend-request:${outcome.request.id}:accepted`,
+        actorUserId: outcome.request.addresseeId,
+      });
     } else {
       this.emitter.emitToUser(targetId, 'friend:request-received', {
         requestId: outcome.request.id,
         from: outcome.request.requester,
+      });
+      await this.inbox.notify({
+        userId: targetId,
+        kind: 'FRIEND_REQUEST_RECEIVED',
+        dedupeKey: `friend-request:${outcome.request.id}:received`,
+        actorUserId: outcome.request.requesterId,
       });
     }
     return outcome.request;
@@ -251,6 +265,12 @@ export class FriendsService {
     this.emitter.emitToUser(request.requesterId, 'friend:request-accepted', {
       requestId,
       friend: outcome.request.addressee,
+    });
+    await this.inbox.notify({
+      userId: request.requesterId,
+      kind: 'FRIEND_REQUEST_ACCEPTED',
+      dedupeKey: `friend-request:${requestId}:accepted`,
+      actorUserId: userId,
     });
     return outcome.request;
   }
