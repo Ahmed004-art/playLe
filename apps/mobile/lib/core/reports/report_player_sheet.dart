@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../errors/app_exception.dart';
 import 'report_repository.dart';
@@ -198,7 +199,22 @@ class _ReportPlayerSheetState extends State<ReportPlayerSheet> {
                 key: const Key('report-description'),
                 controller: _description,
                 enabled: !_submitting,
-                maxLength: maxReportDescriptionLength,
+                // Not `maxLength`: that counts visible characters, while the
+                // server counts code points (review M1).
+                inputFormatters: const [
+                  CodePointLengthLimitingFormatter(maxReportDescriptionLength),
+                ],
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      required maxLength,
+                    }) => Text(
+                      '${reportDescriptionLength(_description.text)}'
+                      '/$maxReportDescriptionLength',
+                      style: theme.textTheme.bodySmall,
+                    ),
                 minLines: 2,
                 maxLines: 4,
                 decoration: const InputDecoration(
@@ -236,6 +252,29 @@ class _ReportPlayerSheetState extends State<ReportPlayerSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Limits a text field to [max] Unicode code points - the unit the server
+/// and PostgreSQL count (review M1). An edit that would go over keeps the
+/// first [max] code points, so a surrogate pair is never split.
+class CodePointLengthLimitingFormatter extends TextInputFormatter {
+  const CodePointLengthLimitingFormatter(this.max);
+
+  final int max;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (reportDescriptionLength(newValue.text) <= max) return newValue;
+    final truncated = String.fromCharCodes(newValue.text.runes.take(max));
+    final offset = newValue.selection.baseOffset.clamp(0, truncated.length);
+    return TextEditingValue(
+      text: truncated,
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

@@ -40,11 +40,11 @@ Body: `{ reportedUserId, reason, description?, matchId? }`. Signed-in players on
 
 - **Validation:**
   - **Fields:** every field is validated, and unknown fields are rejected, so a player can't set `status` or `reporterId`.
-  - **Description cleaning** (`cleanReportDescription`): the description is NFC-normalised, and control characters and bidirectional override characters are removed. Whitespace is tidied, blank lines are limited to one, and an empty result becomes no description. The 500-character limit applies after cleaning.
+  - **Description cleaning** (`cleanReportDescription`): the description is NFC-normalised, and control characters and bidirectional override characters are removed. Whitespace is tidied, blank lines are limited to one, and an empty result becomes no description. The 500-character limit applies after cleaning and is counted in Unicode code points, the unit of PostgreSQL's `char_length()` in the CHECK constraint, so text the API accepts can never fail the CHECK. An emoji with a variation selector counts as two characters and an astral emoji as one (review M1). The mobile field limits and counts the same way.
 - **Who can be reported:** only players (`role = USER`), and not yourself (400). Unknown users, admins and the system account all get the same 404, so ids can't be probed for roles.
 - **Match reports:** both the reporter and the reported player must have played in the match. Otherwise, or if the match doesn't exist, the answer is 404, so a match id reveals nothing to an outsider.
 - **Duplicates:** a second open report on the same player in the same context returns 409, and so does a concurrent identical submission, enforced by the partial unique index. A different context (another match, or the profile) is a separate report. A new report is possible once the previous one is decided.
-- **Abuse limit:** at most 20 reports per reporter per rolling 24 hours (429).
+- **Abuse limit:** at most 20 reports per reporter per rolling 24 hours (429). The count and the insert run in one transaction holding a per-reporter advisory lock (`pg_advisory_xact_lock(1451, hashtext(reporterId))`), so simultaneous submissions can't exceed the limit. Different reporters never wait for each other (review M2).
 - **Response:** a receipt of the report only (id, reported player, match, reason, status, time).
 
 There is **no player-facing read endpoint**: nobody, including the reported player, can list or open reports, so a reporter's identity is never exposed to players. The reported player isn't notified.

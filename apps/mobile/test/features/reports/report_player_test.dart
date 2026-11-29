@@ -17,6 +17,11 @@ import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_screen.dart';
 import '../../core/social/fake_social_repository.dart';
 import '../social/social_test_support.dart';
 
+// Review M1 characters, spelled by code point (VS16 is invisible).
+final String _heart = String.fromCharCode(0x2764);
+final String _heartEmoji = String.fromCharCodes([0x2764, 0xfe0f]);
+final String _grin = String.fromCharCodes([0x1f600]);
+
 class ReportSubmission {
   const ReportSubmission(
     this.reportedUserId,
@@ -218,18 +223,101 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
-    testWidgets('the description is limited to 500 characters', (tester) async {
-      final repo = FakeReportRepository();
-      await _open(tester, repo);
+    // Review M1: the field limits and counts Unicode code points, the unit
+    // the server and PostgreSQL use - not visible characters.
+    String described(WidgetTester tester) => tester
+        .widget<TextField>(find.byKey(const Key('report-description')))
+        .controller!
+        .text;
+
+    testWidgets('plain text stops at 500 characters, with a counter', (
+      tester,
+    ) async {
+      await _open(tester, FakeReportRepository());
       await tester.enterText(
         find.byKey(const Key('report-description')),
         'x' * 600,
       );
-      final field = tester.widget<TextField>(
+      await tester.pump();
+      expect(described(tester).length, maxReportDescriptionLength);
+      expect(find.text('500/500'), findsOneWidget);
+    });
+
+    testWidgets('an emoji with a variation selector counts as two', (
+      tester,
+    ) async {
+      await _open(tester, FakeReportRepository());
+      // 300 x heart+VS16 = 600 code points (300 visible characters).
+      await tester.enterText(
         find.byKey(const Key('report-description')),
+        _heartEmoji * 300,
       );
-      expect(field.maxLength, maxReportDescriptionLength);
-      expect(field.controller!.text.length, maxReportDescriptionLength);
+      await tester.pump();
+      final text = described(tester);
+      expect(reportDescriptionLength(text), maxReportDescriptionLength);
+      expect(text, _heartEmoji * 250);
+      expect(find.text('500/500'), findsOneWidget);
+    });
+
+    testWidgets('an astral emoji counts as one, and is never split', (
+      tester,
+    ) async {
+      await _open(tester, FakeReportRepository());
+      await tester.enterText(
+        find.byKey(const Key('report-description')),
+        _grin * 600,
+      );
+      await tester.pump();
+      final text = described(tester);
+      expect(reportDescriptionLength(text), 500);
+      expect(text.length, 1000); // UTF-16 units: every pair intact
+      expect(text, _grin * 500);
+    });
+
+    testWidgets('what the field allows is sent as typed (500 code points)', (
+      tester,
+    ) async {
+      final repo = FakeReportRepository();
+      await _open(tester, repo);
+      await _chooseReason(tester, 'Something else');
+      await tester.enterText(
+        find.byKey(const Key('report-description')),
+        _heartEmoji * 250,
+      );
+      await tester.tap(find.text('Send report'));
+      await tester.pumpAndSettle();
+      expect(
+        reportDescriptionLength(repo.submissions.single.description!),
+        500,
+      );
+    });
+  });
+
+  group('CodePointLengthLimitingFormatter (review M1)', () {
+    const formatter = CodePointLengthLimitingFormatter(3);
+    TextEditingValue edit(String text) => formatter.formatEditUpdate(
+      TextEditingValue.empty,
+      TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      ),
+    );
+
+    test('leaves text within the limit alone', () {
+      expect(edit('abc').text, 'abc');
+      expect(edit(_grin * 3).text, _grin * 3);
+    });
+
+    test('keeps the first code points of text over the limit', () {
+      expect(edit('abcd').text, 'abc');
+      expect(edit(_grin * 4).text, _grin * 3);
+      // heart, VS16, heart = 3 code points; the second VS16 is cut.
+      expect(edit(_heartEmoji * 2).text, '$_heartEmoji$_heart');
+    });
+
+    test('keeps the cursor inside the text', () {
+      final value = edit('abcdef');
+      expect(value.selection.baseOffset, 3);
     });
   });
 

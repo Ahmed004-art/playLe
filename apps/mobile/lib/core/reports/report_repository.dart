@@ -29,8 +29,15 @@ enum ReportReason {
   final String hint;
 }
 
-/// The same limit the server enforces on a description.
+/// The same limit, in the same unit, the server enforces on a description:
+/// Unicode code points (`String.runes`) - what PostgreSQL's `char_length()`
+/// counts - not visible characters (grapheme clusters, which Flutter's
+/// `maxLength` counts) and not UTF-16 units (`String.length`). An emoji with a
+/// variation selector is two; a family emoji is five (review M1).
 const int maxReportDescriptionLength = 500;
+
+/// A description's length as the server and database count it.
+int reportDescriptionLength(String text) => text.runes.length;
 
 /// Submits player reports (`POST /reports`). There is deliberately no way to
 /// read reports back: only admins see them, and a reported player is never

@@ -13,7 +13,23 @@
  * Plain text only: the admin app renders it as text (React escapes it), so
  * no HTML is interpreted anywhere.
  */
+
+/**
+ * At most this many Unicode code points, counted after cleaning - the same
+ * unit PostgreSQL's `char_length()` uses in the `player_reports` CHECK
+ * constraint (review M1). Not UTF-16 code units (`String.length`) and not
+ * class-validator's `isLength`, which counts an emoji with a variation
+ * selector ("❤" + U+FE0F) as one where the database counts two.
+ */
 export const MAX_REPORT_DESCRIPTION = 500;
+
+/** The length PostgreSQL's `char_length()` reports: Unicode code points. */
+export function codePointLength(value: string): number {
+  // String iteration yields one item per code point: a surrogate pair is one
+  // item. (A lone surrogate is one item too; it reaches PostgreSQL as U+FFFD,
+  // also one character there.)
+  return Array.from(value).length;
+}
 
 // Control characters other than \n, plus DEL and the C1 range.
 // eslint-disable-next-line no-control-regex

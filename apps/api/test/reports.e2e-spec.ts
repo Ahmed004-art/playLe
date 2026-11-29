@@ -22,6 +22,11 @@ import { MAX_REPORTS_PER_DAY } from '../src/reports/reports.service.js';
 // A bidi override and its terminator, spelled by code point (invisible).
 const RLO = String.fromCodePoint(0x202e);
 const PDF = String.fromCodePoint(0x202c);
+// Review M1: "❤" + variation selector-16 is two code points to PostgreSQL's
+// char_length() but one to class-validator's isLength; 😀 is one code point
+// but two UTF-16 units. Spelled by code point (VS16 is invisible).
+const HEART_EMOJI = String.fromCodePoint(0x2764, 0xfe0f);
+const GRIN = String.fromCodePoint(0x1f600);
 
 type TestUser = { accessToken: string; userId: string; username: string };
 
@@ -341,6 +346,153 @@ describe('Player reports (e2e)', { timeout: 30000 }, () => {
       expect(
         await prisma.playerReport.count({ where: { reporterId: a.userId } }),
       ).toBe(MAX_REPORTS_PER_DAY);
+    });
+
+    it('five simultaneous submissions at 19 reports: exactly one succeeds and the day ends at 20 (review M2)', async () => {
+      const a = await registerUser('za');
+      const earlier = await registerUser('zc');
+      // Five distinct, individually valid targets (one context each), so the
+      // only thing that can refuse four of them is the daily limit.
+      const targets: TestUser[] = [];
+      for (let i = 0; i < 5; i++) targets.push(await registerUser(`zt${i}`));
+      await prisma.playerReport.createMany({
+        data: Array.from({ length: MAX_REPORTS_PER_DAY - 1 }, (_, i) => ({
+          reporterId: a.userId,
+          reportedUserId: earlier.userId,
+          contextKey: `match:${randomUUID()}-${i}`,
+          reason: 'OTHER' as const,
+        })),
+      });
+
+      const results = await Promise.all(
+        targets.map((t) =>
+          report(a, { reportedUserId: t.userId, reason: 'CHEATING' }),
+        ),
+      );
+
+      expect(results.map((r) => r.status).sort()).toEqual([
+        201, 429, 429, 429, 429,
+      ]);
+      expect(
+        await prisma.playerReport.count({ where: { reporterId: a.userId } }),
+      ).toBe(MAX_REPORTS_PER_DAY);
+    });
+
+    it('the limit locks per reporter: two reporters at 19 at the same time each get their twentieth (review M2)', async () => {
+      const reporters = [await registerUser('ya'), await registerUser('yb')];
+      const earlier = await registerUser('yc');
+      const targets: TestUser[] = [];
+      for (let i = 0; i < 3; i++) targets.push(await registerUser(`yt${i}`));
+      await prisma.playerReport.createMany({
+        data: reporters.flatMap((r) =>
+          Array.from({ length: MAX_REPORTS_PER_DAY - 1 }, (_, i) => ({
+            reporterId: r.userId,
+            reportedUserId: earlier.userId,
+            contextKey: `match:${randomUUID()}-${i}`,
+            reason: 'OTHER' as const,
+          })),
+        ),
+      });
+
+      const results = await Promise.all(
+        reporters.flatMap((r) =>
+          targets.map(async (t) => ({
+            reporter: r.userId,
+            status: (
+              await report(r, { reportedUserId: t.userId, reason: 'CHEATING' })
+            ).status,
+          })),
+        ),
+      );
+
+      for (const r of reporters) {
+        const mine = results
+          .filter((x) => x.reporter === r.userId)
+          .map((x) => x.status)
+          .sort();
+        expect(mine).toEqual([201, 429, 429]);
+        expect(
+          await prisma.playerReport.count({ where: { reporterId: r.userId } }),
+        ).toBe(MAX_REPORTS_PER_DAY);
+      }
+    });
+  });
+
+  describe('description length is counted as the database counts it (review M1)', () => {
+    async function storedLength(id: string): Promise<number> {
+      const rows = await prisma.$queryRaw<{ n: number }[]>`
+        SELECT char_length("description")::int AS n FROM "player_reports" WHERE "id" = ${id}`;
+      return rows[0].n;
+    }
+
+    it('500 database characters of emoji with variation selectors are stored; 501 are a 400, not a 500', async () => {
+      const a = await registerUser('ea');
+      const b = await registerUser('eb');
+      const c = await registerUser('ec');
+
+      // 250 x heart+VS16 = 500 code points (class-validator would say 250).
+      const ok = await report(a, {
+        reportedUserId: b.userId,
+        reason: 'OTHER',
+        description: HEART_EMOJI.repeat(250),
+      }).expect(201);
+      expect(await storedLength(ok.body.id)).toBe(500);
+
+      const over = await report(a, {
+        reportedUserId: c.userId,
+        reason: 'OTHER',
+        description: HEART_EMOJI.repeat(250) + 'a',
+      }).expect(400);
+      expect(JSON.stringify(over.body.message)).toMatch(
+        /description must be at most 500 characters/,
+      );
+
+      // The review's case: 600 code points that class-validator counted as
+      // 300 - previously accepted, then rejected by the CHECK with a 500.
+      await report(a, {
+        reportedUserId: c.userId,
+        reason: 'OTHER',
+        description: HEART_EMOJI.repeat(300),
+      }).expect(400);
+      expect(
+        await prisma.playerReport.count({
+          where: { reporterId: a.userId, reportedUserId: c.userId },
+        }),
+      ).toBe(0);
+    });
+
+    it('an astral emoji is one database character: 500 are stored, 501 are a 400', async () => {
+      const a = await registerUser('fa');
+      const b = await registerUser('fb');
+      const c = await registerUser('fc');
+      const ok = await report(a, {
+        reportedUserId: b.userId,
+        reason: 'OTHER',
+        description: GRIN.repeat(500), // 1000 UTF-16 units
+      }).expect(201);
+      expect(await storedLength(ok.body.id)).toBe(500);
+      await report(a, {
+        reportedUserId: c.userId,
+        reason: 'OTHER',
+        description: GRIN.repeat(501),
+      }).expect(400);
+    });
+
+    it('plain text at the boundary: 500 stored, 501 a 400', async () => {
+      const a = await registerUser('ga1');
+      const b = await registerUser('gb1');
+      const c = await registerUser('gc1');
+      const ok = await report(a, {
+        reportedUserId: b.userId,
+        reason: 'OTHER',
+        description: 'z'.repeat(500),
+      }).expect(201);
+      expect(await storedLength(ok.body.id)).toBe(500);
+      await report(a, {
+        reportedUserId: c.userId,
+        reason: 'OTHER',
+        description: 'z'.repeat(501),
+      }).expect(400);
     });
   });
 
