@@ -101,9 +101,11 @@ model User {
 
   /// Phase 14.5 (ADR-035): player reports this user made, received, and (as
   /// an admin) decided.
-  reportsMade     PlayerReport[] @relation("PlayerReportReporter")
-  reportsReceived PlayerReport[] @relation("PlayerReportReported")
-  reportsDecided  PlayerReport[] @relation("PlayerReportDecidedBy")
+  reportsMade       PlayerReport[]     @relation("PlayerReportReporter")
+  reportsReceived   PlayerReport[]     @relation("PlayerReportReported")
+  reportsDecided    PlayerReport[]     @relation("PlayerReportDecidedBy")
+  /// Phase 14.6 (ADR-036): quick-chat messages this user sent.
+  matchChatMessages MatchChatMessage[]
 
   @@map("users")
 }
@@ -532,12 +534,13 @@ model Match {
   completedAt DateTime?
   expiresAt   DateTime?
 
-  players   MatchPlayer[]
-  commands  MatchCommand[]
-  challenge Challenge?
-  stake     MatchStake?
-  disputes  Dispute[]
-  reports   PlayerReport[]
+  players      MatchPlayer[]
+  commands     MatchCommand[]
+  challenge    Challenge?
+  stake        MatchStake?
+  disputes     Dispute[]
+  reports      PlayerReport[]
+  chatMessages MatchChatMessage[]
 
   @@index([status])
   @@index([gameId])
@@ -1378,4 +1381,33 @@ model PlayerReport {
   @@index([reporterId, createdAt])
   @@index([matchId])
   @@map("player_reports")
+}
+
+/// Phase 14.6 (ADR-036): one in-game quick-chat message. Only the id of a
+/// server-catalogued message is stored (`messageKey`) - never any text a
+/// client typed; the text shown is looked up in the server catalog
+/// (`src/match-chat/quick-chat-catalog.ts`) when the message is read. A
+/// CHECK constraint added by hand in the migration limits `messageKey` to the
+/// catalog's id format. `clientMessageId` is the sender's idempotency key: a
+/// retried send hits the unique index and is answered with the stored row,
+/// never stored or delivered twice. Chat rows are never read by any game,
+/// settlement or wallet code.
+model MatchChatMessage {
+  id String @id @default(uuid())
+
+  matchId String
+  match   Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  senderId String
+  sender   User   @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  messageKey      String
+  clientMessageId String
+
+  createdAt DateTime @default(now())
+
+  @@unique([matchId, senderId, clientMessageId])
+  @@index([matchId, createdAt])
+  @@index([matchId, senderId, createdAt])
+  @@map("match_chat_messages")
 }
