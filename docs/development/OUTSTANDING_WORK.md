@@ -922,3 +922,22 @@ urgent action, and none is scheduled:
   but does not sign the player out, unlike other screens. (L7)
 
 **Owner**: project owner.
+
+### 46. Quick chat limitations (Phase 14.6)
+**Status**: Open, by design (ADR-036). Not defects; recorded so they are
+decided deliberately later:
+- **No admin view.** Admins cannot see match chat, and chat is not attached
+  to player reports. Only catalog messages exist, so there is no free text
+  to moderate.
+- **No retention policy.** Messages are kept until their match is deleted.
+- **Catalog changes need a deploy.** The texts are English only, and there
+  is no per-player mute (a block already hides a player's messages).
+- **Fixed limits.** The rate limits (3 per 10 seconds and 60 per match, per
+  player) are constants.
+- **Lock waits have no timeout of their own.** The per-sender advisory lock
+  wait is the same pattern as item 43.
+- **Delivery is best-effort.** A missed push is recovered from
+  `GET /matches/:id/chat`, which the app calls on every reconnection.
+- **Not verified on a physical device.**
+
+**Owner**: project owner.

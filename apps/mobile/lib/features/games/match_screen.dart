@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_state.dart';
+import '../../core/chat/quick_chat_controller.dart';
+import '../../core/chat/quick_chat_scope.dart';
+import '../../core/chat/quick_chat_widgets.dart';
 import '../../core/disputes/disputes_controller.dart';
 import '../../core/match/match_controller.dart';
 import '../../core/match/match_models.dart';
@@ -35,6 +38,7 @@ class MatchScreen extends StatefulWidget {
     required this.walletController,
     required this.disputesController,
     this.reportRepository,
+    this.createQuickChat,
   });
 
   final String matchId;
@@ -47,15 +51,27 @@ class MatchScreen extends StatefulWidget {
   /// player" button in its status bar (see [MatchReportScope]).
   final ReportRepository? reportRepository;
 
+  /// Phase 14.6 (ADR-036): when given, builds this match's quick chat, which
+  /// every game screen then offers in its status bar (see [QuickChatScope]).
+  final QuickChatController Function(String matchId, String myUserId)?
+  createQuickChat;
+
   @override
   State<MatchScreen> createState() => _MatchScreenState();
 }
 
 class _MatchScreenState extends State<MatchScreen> {
+  QuickChatController? _quickChat;
+
   @override
   void initState() {
     super.initState();
     widget.matchController.loadMatch(widget.matchId);
+    final auth = widget.authController.state;
+    final create = widget.createQuickChat;
+    if (create != null && auth is AuthAuthenticated) {
+      _quickChat = create(widget.matchId, auth.user.id)..start();
+    }
   }
 
   /// Dice has a single command: ask the server to roll. The payload
@@ -65,10 +81,23 @@ class _MatchScreenState extends State<MatchScreen> {
   }
 
   /// Wraps [screen] so its status bar can offer "report a player" for the
-  /// other players in [match] (never the viewer). No repository, no scope.
+  /// other players in [match] (never the viewer), and quick chat (Phase
+  /// 14.6). No repository, no report scope; no chat controller, no chat.
   Widget _withReportScope(MatchInfo match, String myUserId, Widget screen) {
     final repository = widget.reportRepository;
-    if (repository == null) return screen;
+    if (repository == null) return _withQuickChat(match, screen);
+    return _withQuickChat(
+      match,
+      _reportScope(match, myUserId, repository, screen),
+    );
+  }
+
+  Widget _reportScope(
+    MatchInfo match,
+    String myUserId,
+    ReportRepository repository,
+    Widget screen,
+  ) {
     return MatchReportScope(
       matchId: match.id,
       repository: repository,
@@ -81,8 +110,25 @@ class _MatchScreenState extends State<MatchScreen> {
     );
   }
 
+  /// Wraps [screen] in this match's quick chat: the status-bar button (via
+  /// [QuickChatScope]) and the passing bubble for incoming messages.
+  Widget _withQuickChat(MatchInfo match, Widget screen) {
+    final chat = _quickChat;
+    if (chat == null) return screen;
+    return QuickChatScope(
+      controller: chat,
+      matchActive: match.status == 'ACTIVE',
+      names: {
+        for (final p in match.players)
+          if (p.label != null) p.userId: p.label!,
+      },
+      child: QuickChatBubbleLayer(child: screen),
+    );
+  }
+
   @override
   void dispose() {
+    _quickChat?.dispose();
     widget.matchController.leaveRealtimeRoom();
     widget.matchController.dispose();
     super.dispose();

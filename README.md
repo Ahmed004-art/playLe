@@ -7,7 +7,7 @@ Stakes form a prize pool; PlayLe takes a 10% platform fee; the winner
 receives the remaining 90%.
 
 > **CURRENT PHASE: PHASE 14 — COMPLETING THE APPLICATION**
-> **(milestones 14.1-14.5 complete; 14.6 not started)**
+> **(milestones 14.1-14.5 complete; 14.6 implemented, awaiting review)**
 >
 > Phase 14 completes the application in small milestones. Each is approved
 > by the owner before work begins and lands through its own reviewed PR:
@@ -20,7 +20,10 @@ receives the remaining 90%.
 > - 14.5 Player reporting (PR #40, merge commit `02f87fa`) - the most recent
 >   completed milestone.
 >
-> **Phase 14.6 has not been started**; it needs the owner's approval first.
+> **Phase 14.6 - In-game quick chat** was approved by the owner and is
+> implemented in its own PR, **awaiting review; not merged**. Players send
+> predefined messages from a server-owned catalog during an active match -
+> no free text. Design: [ADR-036](docs/decisions/ADR-036-quick-chat.md).
 > No Phase 14 milestone changes wallet, ledger, stake, payout, settlement or
 > fee logic. The games added after Phase 12 (Penalty Shootout, Ice Hockey,
 > Find the Marble, Ludo) are seeded disabled and not authorized for launch
@@ -401,8 +404,16 @@ this repository.
   with a mandatory, audited reason. Reports are never shown to players and
   never act automatically - no suspension, money or match change. See
   [ADR-035](docs/decisions/ADR-035-player-reporting.md).
-- **Phase 14 (current)**: milestones 14.1-14.5 above are complete.
-  Phase 14.6 and any later milestones are not yet approved or started. Each
+- **Phase 14.6 - In-game quick chat** (implemented, awaiting review):
+  players in an active match send predefined messages from a server-owned
+  catalog (friendly, competitive, neutral, reactions) - no free text, voice,
+  images, files or private messages. Only players still taking part may send
+  or receive; blocks and suspensions are respected; messages are rate
+  limited, idempotent and delivered in realtime, with catch-up after a
+  reconnect. Chat never changes a match, stake, settlement or wallet. See
+  [ADR-036](docs/decisions/ADR-036-quick-chat.md).
+- **Phase 14 (current)**: milestones 14.1-14.5 above are complete; 14.6 is
+  awaiting review. Later milestones are not yet approved or started. Each
   is specified explicitly and approved before implementation begins — see
   `CLAUDE.md`, "Phase Discipline".
 

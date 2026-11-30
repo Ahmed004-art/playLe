@@ -25,6 +25,7 @@ import '../mfa/mfa_controller.dart';
 import '../mfa/mfa_repository.dart';
 import '../social/social_repository.dart';
 import '../betting/betting_repository.dart';
+import '../chat/quick_chat_repository.dart';
 import '../reports/report_repository.dart';
 import '../sessions/sessions_controller.dart';
 import '../sessions/sessions_repository.dart';
@@ -148,6 +149,10 @@ Future<void> setupServiceLocator() async {
 
   sl.registerLazySingleton<ReportRepository>(
     () => HttpReportRepository(apiClient: sl<ApiClient>()),
+  );
+
+  sl.registerLazySingleton<QuickChatRepository>(
+    () => HttpQuickChatRepository(apiClient: sl<ApiClient>()),
   );
 
   sl.registerLazySingleton<ProfileRepository>(
