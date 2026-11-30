@@ -79,14 +79,35 @@ implement a future phase's functionality early, even if it looks small or
 convenient. The active phase must always be explicitly identified (see
 `README.md`, "Current Phase").
 
-**Current phase: Phase 12 — Social Foundation.** Phase 12 adds player
-blocking, public profiles, friend requests, a friends list with presence,
-challenging friends and a match-history screen, delivered as five PRs. It
-changes no wallet, ledger, settlement, eligibility, payment-provider or
-real-money behavior and adds no chat, feed, groups, followers or new
-matchmaking engine — see [ADR-026](docs/decisions/ADR-026-social-foundation.md)
-and [PHASE_12_PLAN.md](docs/development/PHASE_12_PLAN.md) for the design,
-the PR sequence and the "do not build" list.
+**Current phase: Phase 14 — Completing the Application.** Phase 14 is
+delivered as small milestones, each approved by the owner before work begins
+and merged through its own reviewed PR. Complete:
+
+- 14.1 player identity (PR #35, ADR-031);
+- 14.2 admin user management and moderation base (PR #36, ADR-032);
+- 14.3 notification centre and 14.3.1 transactional notification
+  reliability (PRs #37 and #38, ADR-033);
+- 14.4 betting history (PR #39, ADR-034);
+- 14.5 player reporting (PR #40, merge commit `02f87fa`, ADR-035).
+
+**Phase 14.6 has not been started** and must not be begun without the
+owner's explicit approval. No Phase 14 milestone changes wallet, ledger,
+stake, payout, settlement or fee logic. Disabled games stay disabled, and
+real-money gaming and Monime Live stay off unless the owner authorizes
+them. Deferred review findings and open items are tracked in
+`docs/development/OUTSTANDING_WORK.md` (items 38-45 cover Phase 14).
+
+Phase 13 (integration and reliability, see
+[PHASE_13_PLAN.md](docs/development/PHASE_13_PLAN.md)) and the Penalty
+Shootout, Ice Hockey, Find the Marble and Ludo game milestones are complete;
+those games are seeded **disabled** (OUTSTANDING_WORK items 34-37).
+
+Phase 12 (Social Foundation, complete) added player blocking, public
+profiles, friend requests, a friends list with presence, challenging friends
+and a match-history screen, with no wallet, ledger, settlement, eligibility,
+payment-provider or real-money change — see
+[ADR-026](docs/decisions/ADR-026-social-foundation.md) and
+[PHASE_12_PLAN.md](docs/development/PHASE_12_PLAN.md).
 
 Phase 11 (complete) builds **no new game** and changes no wallet,
 ledger, settlement, eligibility, payment-provider or real-money-flag

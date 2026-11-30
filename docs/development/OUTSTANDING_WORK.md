@@ -858,3 +858,67 @@ closure is not built); the admin queue has no assignment, priority or
 new-report notification; an ACTIONED decision is a label - any action
 (e.g. suspension) is taken separately in user management; the per-reporter
 cap (20 per 24 hours) is a fixed constant. **Owner**: project owner.
+
+### 42. Reporting: deterministic daily-limit concurrency test (deferred improvement)
+**Status**: Deferred, non-blocking. Not a defect: the per-reporter advisory
+lock (ADR-035, review M2) makes the daily limit correct, and the two
+concurrency tests in `apps/api/test/reports.e2e-spec.ts` pass with it. The
+gap is regression detection: both tests rely on the five requests
+overlapping in time. Run once against the pre-fix code, the five-request test
+happened to pass, and only the two-reporter test caught the race. Improvement:
+have the test hold `pg_advisory_xact_lock(1451, hashtext(reporterId))` in its
+own transaction and wait in `pg_locks` until the queued requests are waiting
+for it before releasing. Removing the lock would then fail the test every
+time. Source: final review of PR #40 (L1). **Owner**: project owner.
+
+### 43. Reporting: graceful handling of advisory-lock wait timeouts (deferred improvement)
+**Status**: Deferred, non-blocking. A report transaction waits for its
+reporter's advisory lock while holding a pooled database connection, with no
+wait limit of its own. In practice the social rate limit (20 per minute) and
+millisecond-long lock holds keep this small. Under heavy load, though, the
+wait would end in a Prisma transaction timeout (P2028) and a generic 500
+instead of a clear "try again". Improvement: `SET LOCAL lock_timeout` (e.g.
+2 s) or `pg_try_advisory_xact_lock` with a short retry, with a timeout turned
+into a 429. The same pattern exists for the block pair lock and the
+friend-slot lock. Source: final review of PR #40 (L2). **Owner**: project
+owner.
+
+### 44. Reporting: classify the description CHECK violation structurally (deferred improvement)
+**Status**: Deferred, non-blocking. `ReportsService.create` maps a violation
+of the `player_reports_description_length` CHECK to a 400 by looking for the
+constraint name in the error message text. The code-point validation (review
+M1) makes this path unreachable in practice, so it is only a safety net.
+Improvement: match structured error information instead - the
+Prisma/PostgreSQL error code for a check violation (`23514`) and the
+constraint name from the error metadata - so the message text, which can
+include row data, can never decide the response. Source: final review of PR
+#40 (L3). **Owner**: project owner.
+
+### 45. Reporting: optional review improvements (deferred, not merge blockers)
+**Status**: Deferred, optional. These were recorded in the first independent
+review of PR #40 as Low, non-blocking findings. None is a defect that needs
+urgent action, and none is scheduled:
+- **Admins reporting and deciding.** An admin account can submit a report
+  and then decide it themselves. Consider refusing reports from ADMIN
+  accounts, or refusing a decision by the report's own reporter. (L1)
+- **Duplicates per context.** One reporter can hold one open profile report
+  plus one per shared match against the same player, and can re-report as
+  soon as a report is decided. Consider an overall cap on open reports per
+  reporter per reported player. (L2)
+- **Invisible characters.** Description cleaning keeps the LRM, RLM and ALM
+  direction marks, zero-width characters and the U+2028/U+2029 line
+  separators. Admin decision reasons are trimmed but not cleaned. (L3)
+- **Closing the sheet mid-send.** The report sheet blocks back navigation
+  while sending, but closing it by dragging or by tapping outside it has not
+  been verified on the CI Flutter version. At worst the confirmation is
+  lost; the report is still sent once. (L4)
+- **Integration tests.** No test drives `MatchScreen` end to end to show it
+  supplies the `MatchReportScope`, and none renders `LudoScreen` with several
+  opponents; the scope and the shared status bar are tested directly. (L5)
+- **Ludo labels.** In the "Report which player?" list, two opponents hidden
+  by blocks are both labelled "A player". Consider seat or colour labels.
+  (L6)
+- **Expired sessions.** On a 401 the report sheet shows "session expired"
+  but does not sign the player out, unlike other screens. (L7)
+
+**Owner**: project owner.
