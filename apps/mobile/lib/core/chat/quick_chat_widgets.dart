@@ -184,9 +184,17 @@ class _QuickChatSheet extends StatelessWidget {
   }
 }
 
-/// Shows each new message from another player as a small bubble near the top
-/// of the match for a few seconds. It never takes taps (the board stays
-/// usable underneath), never stacks up, and never opens anything.
+/// Shows each new message from another player as a small bubble for a few
+/// seconds. It never takes taps (whatever is underneath stays usable), never
+/// stacks up, and never opens anything.
+///
+/// It sits **inside the app bar's title area**: to the right of the close
+/// button, within the toolbar's height. Every game screen puts its
+/// `MatchStatusBar` (turn, countdown, chat and report buttons) in the body
+/// below the app bar, so the bubble can never cover it or the board (review
+/// M1). While it shows, it covers only the game's name. It is scaled down to
+/// fit the toolbar at any text size, and a long message is cut short with an
+/// ellipsis instead of growing.
 class QuickChatBubbleLayer extends StatefulWidget {
   const QuickChatBubbleLayer({super.key, required this.child});
 
@@ -231,16 +239,21 @@ class _QuickChatBubbleLayerState extends State<QuickChatBubbleLayer> {
   Widget build(BuildContext context) {
     final scope = QuickChatScope.maybeOf(context);
     final message = _visible;
-    final top = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+    final toolbarHeight =
+        AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight;
     return Stack(
       children: [
         widget.child,
         Positioned(
-          top: top,
-          left: AppSpacing.lg,
-          right: AppSpacing.lg,
+          top: MediaQuery.paddingOf(context).top,
+          height: toolbarHeight,
+          // Clear of the app bar's leading close button (one toolbar-height
+          // square, as Material lays it out).
+          left: toolbarHeight + AppSpacing.xs,
+          right: AppSpacing.sm,
           child: IgnorePointer(
-            child: Center(
+            child: Align(
+              alignment: Alignment.centerLeft,
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 child: message == null || scope == null
@@ -269,6 +282,22 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       liveRegion: true,
+      child: LayoutBuilder(
+        // Never taller than the toolbar, whatever the text size: scaled down
+        // if it would be. Never wider than the space beside the close button:
+        // a long message ellipsizes.
+        builder: (context, constraints) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: _body(constraints.maxWidth),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(double maxWidth) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
       child: Material(
         key: QuickChatKeys.bubble,
         color: AppColors.surface.withValues(alpha: 0.95),

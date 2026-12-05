@@ -17,6 +17,7 @@ import 'package:playle_mobile/core/games/game_models.dart';
 import 'package:playle_mobile/core/games/games_controller.dart';
 import 'package:playle_mobile/core/match/match_controller.dart';
 import 'package:playle_mobile/core/match/match_models.dart';
+import 'package:playle_mobile/core/match/widgets/match_status_bar.dart';
 import 'package:playle_mobile/core/match_stakes/match_stake_models.dart';
 import 'package:playle_mobile/core/matchmaking/matchmaking_controller.dart';
 import 'package:playle_mobile/core/matchmaking/matchmaking_repository.dart';
@@ -185,22 +186,27 @@ Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
   _ => const {},
 };
 
-MatchInfo _match(String gameId, {String status = 'ACTIVE', int version = 0}) =>
-    MatchInfo(
-      id: 'match-1',
-      gameId: gameId,
-      status: status,
-      stateVersion: version,
-      state: _stateFor(gameId),
-      winnerUserId: null,
-      resultIsDraw: false,
-      supportsResignation: true,
-      supportsDraws: gameId != 'dice',
-      players: const [
-        MatchPlayerInfo(userId: 'user-1', seat: 0, connected: true),
-        MatchPlayerInfo(userId: 'user-2', seat: 1, connected: true),
-      ],
-    );
+MatchInfo _match(
+  String gameId, {
+  String status = 'ACTIVE',
+  int version = 0,
+  DateTime? turnDeadlineAt,
+}) => MatchInfo(
+  id: 'match-1',
+  gameId: gameId,
+  status: status,
+  stateVersion: version,
+  state: _stateFor(gameId),
+  winnerUserId: null,
+  resultIsDraw: false,
+  turnDeadlineAt: turnDeadlineAt,
+  supportsResignation: true,
+  supportsDraws: gameId != 'dice',
+  players: const [
+    MatchPlayerInfo(userId: 'user-1', seat: 0, connected: true),
+    MatchPlayerInfo(userId: 'user-2', seat: 1, connected: true),
+  ],
+);
 
 class _World {
   _World() {
@@ -466,6 +472,59 @@ void main() {
       await tester.pump(QuickChatBubbleLayer.showFor);
       await tester.pumpAndSettle();
     });
+  }
+
+  // Review M1: on every game's real screen, at narrow widths, a long incoming
+  // message's bubble stays in the app bar - clear of the status bar (turn,
+  // countdown, chat button) and of the close button.
+  for (final width in const [320.0, 360.0]) {
+    for (final game in _games) {
+      testWidgets(
+        '${game.displayName} at ${width.toInt()} px: the chat bubble never covers the status bar',
+        (tester) async {
+          final world = _World()
+            ..matchRepo.matchToReturn = _match(
+              game.id,
+              turnDeadlineAt: DateTime.now().add(const Duration(minutes: 2)),
+            )
+            ..quickChatRepo = FakeQuickChatRepository();
+          await _launch(
+            tester,
+            world,
+            initial: '/matches/match-1',
+            size: Size(width, 640),
+          );
+          final statusBar = tester.getRect(find.byType(MatchStatusBar));
+          final close = tester.getRect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.byType(IconButton),
+            ),
+          );
+
+          world.socket.pushEvent(
+            quickChatEvent,
+            quickChatMessageJson(
+              id: 'long-${game.id}',
+              text: "It's not over yet! I'm on a roll! Watch this!",
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(tester.takeException(), isNull);
+
+          final bubble = tester.getRect(find.byKey(QuickChatKeys.bubble));
+          expect(bubble.overlaps(statusBar), isFalse, reason: '$bubble');
+          expect(bubble.overlaps(close), isFalse, reason: '$bubble');
+          expect(bubble.right, lessThanOrEqualTo(width));
+          expect(tester.getRect(find.byType(MatchStatusBar)), statusBar);
+
+          await tester.pump(QuickChatBubbleLayer.showFor);
+          await tester.pumpAndSettle();
+          expect(find.byKey(QuickChatKeys.bubble), findsNothing);
+        },
+      );
+    }
   }
 
   testWidgets('quick chat is not offered once the match is over', (

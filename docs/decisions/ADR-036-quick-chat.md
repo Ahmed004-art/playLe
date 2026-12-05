@@ -134,8 +134,17 @@ the usual 2,000 pool, 200 fee and 1,800 payout.
 - **The sheet:** the button opens a compact bottom sheet with the last few
   messages and the catalog grouped by category. One tap sends and closes the
   sheet. There is no text field.
-- **Incoming messages:** each appears as a small bubble below the app bar
-  for 4 seconds. It never takes taps, never stacks and never opens anything.
+- **Incoming messages:** each appears as a small bubble for 4 seconds. It
+  never takes taps, never stacks and never opens anything.
+  - **Where:** inside the app bar's title area, to the right of the close
+    button. It covers only the game's name while it shows.
+  - **Why there:** every game's `MatchStatusBar` (turn, countdown, chat and
+    report buttons) and the board sit below the app bar, so the bubble can
+    never cover them. It was first placed just below the app bar, where it
+    overlapped the status bar (review M1 of PR #42).
+  - **Fitting:** a long message is cut short with an ellipsis, and at large
+    text sizes the bubble is scaled down to stay within the toolbar. Layout
+    tests check this at 320 and 360 px for all seven games.
 - **Failures:** shown as a 2-second snack bar.
 
 ## Consequences / limitations
