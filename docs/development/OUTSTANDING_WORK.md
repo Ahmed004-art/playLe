@@ -941,3 +941,45 @@ decided deliberately later:
 - **Not verified on a physical device.**
 
 **Owner**: project owner.
+
+### 47. Quick chat: deferred review findings (Phase 14.6, PR #42)
+**Status**: Deferred, non-blocking. Recorded from the independent reviews of
+PR #42, which approved it with minor issues; none is scheduled:
+- **Rejected sends take the match row lock (L1).** Requests that end in a
+  429, and retries of an already-sent message, still briefly take the match
+  row `FOR SHARE`, and the wait has no lock timeout (see item 43). Do the
+  retry and rate-limit checks before the row lock, and add a lock timeout.
+- **Chat reloads after every move (L2).** The app reloads chat on every
+  `match:state` push, and overlapping loads are not ordered, so an older
+  response can briefly overwrite `canChat`. Reload less often, and ignore
+  stale responses.
+- **Unread count while the sheet is open (L3).** Messages that arrive while
+  the sheet is open, and are seen there, still raise the badge.
+- **Timing-dependent tests (L4).** The concurrent-send test only catches a
+  missing sender lock if the requests overlap (as in item 42). No test races
+  a message against the move that ends the match. Add deterministic lock
+  tests with `waitForBackendBlockedBy`.
+- **401 on send (L5).** It says "Check your connection" instead of signing
+  the player out (as in item 45, L7).
+- **Long sender names hide the message (N1).** In the bubble, the name comes
+  first and the line is cut at the end, so a name of about 20 or more
+  characters can hide the message. Display names can be 30 characters. Cut
+  the name short separately so the message gets priority, and test that the
+  message is visible.
+- **Tap-through is untested (N2).** Since the bubble moved into the app bar,
+  the tap-through test taps nothing under it. Test a tap on the bubble
+  itself.
+- **Close-button spacing (N3).** The bubble's left margin assumes the close
+  button is as wide as the app bar is tall, and it assumes left-to-right
+  layout. Both hold today.
+- **Informational.** The per-IP `matches` throttle is shared by players
+  behind one carrier IP. The database check covers the id format only, not
+  catalog membership. The 10-second window uses the API's clock. A game
+  module removed from the code would make chat for its old matches fail with
+  a 500. Lock keys can collide, which only makes two senders wait for each
+  other.
+- **Flaky test.** The friends test "a send waits for the pair lock…" is
+  timing-dependent: `waitForBackendBlockedBy` can see a blocked connection
+  before Postgres records what it is waiting for. It is unrelated to chat.
+
+**Owner**: project owner.
