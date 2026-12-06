@@ -157,6 +157,22 @@ gets the 404 "Player not found", the same as the existing quick check.
 - **Shared holders:** several `FOR SHARE` holders do not block each other.
 - **Cost:** a player's own login or profile write can wait a few
   milliseconds behind a friend operation in progress on them.
+- **The rule, written where the locks live:** the lock-order comments on
+  `lockUserPair` (`blocks/pair-lock.ts`) and `lockFriendSlots`
+  (`friends/friend-slot-lock.ts`) state both halves:
+  - **Account rows last:** the order is pair lock, then friend slots, then
+    the account row.
+  - **No friend locks after an account write:** a transaction that writes
+    a `users` row must never afterwards take a friend lock or touch a
+    friend-request, friendship or inbox row.
+
+**Tested against PostgreSQL** (`test/friends.e2e-spec.ts`):
+- **Suspension first:** an accept, a crossed send and a plain send each wait
+  behind an uncommitted suspension on the `FOR SHARE` read. They then answer
+  404 and write nothing.
+- **Accept first:** an accept already holding the account row makes a
+  suspension wait. The friendship then stands, and the player is suspended
+  afterwards.
 
 ### Lookup is socially throttled
 `GET /users/lookup` now carries `@SocialThrottle()`, the same opt-in `social`
