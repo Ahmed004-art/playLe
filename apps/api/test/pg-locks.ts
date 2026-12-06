@@ -1,4 +1,90 @@
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
+
+/**
+ * Per-test timeout for the PostgreSQL race tests (Phase 14.7, review L1):
+ * comfortably above `waitForBackendBlockedBy`'s default 5 s, so a lock that
+ * is never taken fails with the helper's own message, and the test's
+ * `finally` runs while the test is still the current one - not after vitest
+ * has abandoned it at its default 5 s and moved on to the next test.
+ */
+export const RACE_TEST_TIMEOUT_MS = 15_000;
+
+/** A test-owned transaction parked while it holds a lock. */
+export interface HeldTransaction {
+  /** The backend holding the lock, for `waitForBackendBlockedBy`. */
+  pid: number;
+  /** Lets the transaction run `whileHeld` and commit. */
+  release: () => void;
+  /** Settles when the transaction has committed or rolled back. */
+  held: Promise<void>;
+}
+
+/**
+ * Opens a transaction, runs `acquire` (which takes the lock), then parks
+ * until `release()`; `whileHeld` then runs inside the same transaction
+ * before it commits.
+ *
+ * Resolves once the lock is held. If the transaction fails before that - a
+ * pool `maxWait` timeout, a failing `acquire` - this rejects promptly with
+ * that error instead of waiting forever for a lock that will never be held
+ * (review L3).
+ */
+export async function holdTransaction(
+  prisma: PrismaService,
+  acquire: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  whileHeld: (tx: Prisma.TransactionClient) => Promise<unknown> = () =>
+    Promise.resolve(),
+): Promise<HeldTransaction> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let acquired!: (pid: number) => void;
+  const ready = new Promise<number>((resolve) => {
+    acquired = resolve;
+  });
+  const held = prisma.$transaction(
+    async (tx) => {
+      await acquire(tx);
+      const [row] = await tx.$queryRaw<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      acquired(row.pid);
+      await gate;
+      await whileHeld(tx);
+    },
+    { maxWait: 10_000, timeout: 20_000 },
+  );
+  const endedFirst = held.then(() => {
+    throw new Error(
+      'The lock-holding transaction ended before taking its lock',
+    );
+  });
+  const pid = await Promise.race([ready, endedFirst]);
+  return { pid, release, held };
+}
+
+/**
+ * Cleanup for a race test's `finally` (review L2): releases the holder (if
+ * any) and waits for it and every in-flight promise to settle, so nothing -
+ * no transaction, no request - outlives the test.
+ *
+ * It never throws, so it cannot replace the error that made the test fail.
+ * On the success path the caller awaits `holder.held` (and its own pending
+ * promises) after the `finally`, which surfaces any failure of theirs.
+ */
+export async function releaseAndSettle(
+  holder: Pick<HeldTransaction, 'release' | 'held'> | undefined,
+  ...inFlight: Array<Promise<unknown> | undefined>
+): Promise<void> {
+  holder?.release();
+  await Promise.allSettled(
+    [holder?.held, ...inFlight].filter(
+      (p): p is Promise<unknown> => p !== undefined,
+    ),
+  );
+}
 
 export interface BlockedBackend {
   pid: number;
