@@ -136,6 +136,14 @@ export class FriendsService {
       await lockUserPair(tx, requesterId, targetId);
       await lockFriendSlots(tx, requesterId, targetId);
 
+      // The check above was a quick read outside the transaction; repeat it
+      // holding the target's row (Phase 14.7 - ADR-037), so a suspension
+      // that commits in between can never be followed by a new request or a
+      // crossed-request acceptance for the suspended player.
+      if (!(await this.isActiveForShare(tx, targetId))) {
+        throw new NotFoundException('Player not found');
+      }
+
       const relation = await this.blocksService.relationBetween(
         requesterId,
         targetId,
@@ -246,13 +254,10 @@ export class FriendsService {
       // (`listRequests`), so it must not be acceptable by id either (Phase
       // 14.7 - ADR-037): the same 404 as a request that does not exist. The
       // throw rolls back, so the request stays PENDING and reappears - and
-      // can be accepted - if the requester is reinstated. Read under the
-      // pair lock, after anything already in flight for this pair.
-      const requester = await tx.user.findUnique({
-        where: { id: request.requesterId },
-        select: { status: true },
-      });
-      if (requester?.status !== 'ACTIVE') {
+      // can be accepted - if the requester is reinstated. The requester's
+      // row is held (FOR SHARE) until commit, so a suspension cannot slip in
+      // between this check and the friendship.
+      if (!(await this.isActiveForShare(tx, request.requesterId))) {
         throw new NotFoundException('Friend request not found');
       }
 
@@ -536,6 +541,31 @@ export class FriendsService {
       pendingPairKey: null,
       respondedAt,
     };
+  }
+
+  /**
+   * Whether a player is ACTIVE, holding their `users` row with FOR SHARE
+   * until the caller's transaction ends (Phase 14.7 - ADR-037).
+   *
+   * Suspending or reinstating a player is an UPDATE of `users.status`, which
+   * takes FOR NO KEY UPDATE on the row. That conflicts with FOR SHARE (not
+   * with FOR KEY SHARE, which is why that weaker mode would not do): a
+   * suspension already in progress makes this wait and then read the
+   * committed status, and one that starts later waits for this transaction
+   * to commit - exactly as if it had been applied just after.
+   *
+   * Deadlock-free: call it only after the pair lock and friend slots, and
+   * none of the transactions that write `users` rows (suspend, reinstate,
+   * login, profile and password changes) takes those advisory locks or any
+   * friend row. Several FOR SHARE holders do not block each other.
+   */
+  private async isActiveForShare(
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status::text AS status FROM users WHERE id = ${userId} FOR SHARE`;
+    return rows[0]?.status === 'ACTIVE';
   }
 
   private countFriends(

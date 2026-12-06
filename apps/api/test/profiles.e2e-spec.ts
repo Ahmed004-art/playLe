@@ -772,23 +772,36 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
       const a = await registerUser('rlda');
       const b = await registerUser('rldb');
       const c = await registerUser('rldc');
-      await sendRequest(a, c).expect(201);
+      const d = await registerUser('rldd');
+      const aToC = (await sendRequest(a, c).expect(201)).body.id as string;
       await sendRequest(b, c).expect(201);
       await sendRequest(c, b).expect(201); // b and c are now friends
       await block(a, b);
 
-      // c's view of a: only the request a sent c.
-      const toA = (await profile(c, a.userId).expect(200)).body.relationship;
-      expect(toA.state).toBe('REQUEST_RECEIVED');
+      // c's view of a: exactly the request a sent c.
+      await expectRelationship(c, a, {
+        state: 'REQUEST_RECEIVED',
+        requestId: aToC,
+      });
+      await expectRelationship(a, c, {
+        state: 'REQUEST_SENT',
+        requestId: aToC,
+      });
       // c's view of b: friends - nothing of a's block on b.
       await expectRelationship(c, b, { state: 'FRIEND', requestId: null });
       // b's view of c is the friendship, not a's pending request.
       await expectRelationship(b, c, { state: 'FRIEND', requestId: null });
-      // The request id c sees is not visible to b at all.
-      const fromB = JSON.stringify(
-        (await profile(b, c.userId).expect(200)).body,
-      );
-      expect(fromB).not.toContain(toA.requestId as string);
+      // d, a stranger to everyone, sees nothing of the pending a->c request
+      // (or of anything else) on either side of it.
+      await expectRelationship(d, c, { state: 'NONE', requestId: null });
+      await expectRelationship(d, a, { state: 'NONE', requestId: null });
+      for (const body of [
+        (await profile(d, c.userId).expect(200)).body,
+        (await lookup(d, c.username).expect(200)).body,
+        (await profile(d, a.userId).expect(200)).body,
+      ]) {
+        expect(JSON.stringify(body)).not.toContain(aToC);
+      }
     });
 
     it('only a state and a request id are returned', async () => {
@@ -803,6 +816,12 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
   });
 
   describe('GET /users/lookup is block-aware', () => {
+    it('requires authentication (401, before any lookup)', async () => {
+      await request(app.getHttpServer())
+        .get('/api/v1/users/lookup?username=someone')
+        .expect(401);
+    });
+
     it('resolves a normal player exactly as before', async () => {
       const viewer = await registerUser('lk1v');
       const other = await registerUser('lk1o');

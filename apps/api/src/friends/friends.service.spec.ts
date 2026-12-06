@@ -316,6 +316,16 @@ function makeDb(seed: {
       log.push('lock');
       return Promise.resolve(1);
     }),
+    // The only raw query: a player's status read with FOR SHARE.
+    $queryRaw: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      if (!/FROM users WHERE id = \? FOR SHARE/.test(sql)) {
+        throw new Error(`unexpected raw query: ${sql}`);
+      }
+      log.push(`user.statusForShare:${String(values[0])}`);
+      const u = state.users.get(values[0] as string);
+      return Promise.resolve(u ? [{ status: u.status }] : []);
+    }),
     $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
       const snapshot = {
         requests: state.requests.map((r) => ({ ...r })),
@@ -702,6 +712,55 @@ describe('FriendsService.sendRequest', () => {
   });
 });
 
+describe('FriendsService.sendRequest re-checks the target under FOR SHARE (Phase 14.7)', () => {
+  it('reads the target with FOR SHARE after the pair lock and friend slots, before any request row', async () => {
+    const { service, log } = build({ users: ids('a', 'b') });
+
+    await service.sendRequest('a', 'b');
+
+    const begin = idx(log, 'tx:begin');
+    expect(log.slice(begin + 1, begin + 4)).toEqual(['lock', 'lock', 'lock']);
+    const statusRead = idx(log, 'user.statusForShare:b');
+    expect(statusRead).toBe(begin + 4);
+    expect(statusRead).toBeLessThan(idx(log, 'request.create'));
+  });
+
+  it('a target suspended after the quick check: 404, no request, no notification', async () => {
+    const { service, state, emitter, db } = build({
+      users: ids('a', 'b'),
+      inactive: ids('b'),
+    });
+    // The quick check outside the transaction still saw b as ACTIVE.
+    db.user.findUnique.mockImplementationOnce(() =>
+      Promise.resolve({ ...state.users.get('b')!, status: 'ACTIVE' }),
+    );
+
+    await expect(service.sendRequest('a', 'b')).rejects.toThrow(
+      new NotFoundException('Player not found'),
+    );
+    expect(state.requests).toHaveLength(0);
+    expect(emitter.emitToUser).not.toHaveBeenCalled();
+  });
+
+  it('a crossed request whose sender was suspended after the quick check is not accepted', async () => {
+    const { service, state, emitter, db } = build({
+      users: ids('a', 'b'),
+      inactive: ids('a'),
+      requests: [{ id: 'req', requesterId: 'a', addresseeId: 'b' }],
+    });
+    db.user.findUnique.mockImplementationOnce(() =>
+      Promise.resolve({ ...state.users.get('a')!, status: 'ACTIVE' }),
+    );
+
+    await expect(service.sendRequest('b', 'a')).rejects.toThrow(
+      new NotFoundException('Player not found'),
+    );
+    expect(state.requests[0].status).toBe('PENDING');
+    expect(state.friendships).toHaveLength(0);
+    expect(emitter.emitToUser).not.toHaveBeenCalled();
+  });
+});
+
 describe('FriendsService.acceptRequest', () => {
   const pending = (extra: Partial<RequestRow> = {}) => ({
     id: 'req',
@@ -841,9 +900,30 @@ describe('FriendsService.acceptRequest', () => {
     await service.acceptRequest('b', 'req');
 
     const begin = idx(log, 'tx:begin');
-    const statusRead = log.indexOf('user.findUnique', begin);
+    const statusRead = idx(log, 'user.statusForShare:a');
     expect(statusRead).toBeGreaterThan(begin + 3);
     expect(statusRead).toBeLessThan(idx(log, 'request.updateMany'));
+  });
+
+  it('a suspension that lands after the request was found still wins: 404, PENDING, no friendship', async () => {
+    const { service, state, emitter, db } = build({
+      users: ids('a', 'b'),
+      requests: [pending()],
+    });
+    // The request is found while the requester is ACTIVE; the suspension
+    // commits just before the locked re-check reads the row.
+    const realQuery = db.$queryRaw.getMockImplementation()!;
+    db.$queryRaw.mockImplementationOnce((strings, ...values) => {
+      state.users.get('a')!.status = 'SUSPENDED';
+      return realQuery(strings, ...values);
+    });
+
+    await expect(service.acceptRequest('b', 'req')).rejects.toThrow(
+      new NotFoundException('Friend request not found'),
+    );
+    expect(state.requests[0].status).toBe('PENDING');
+    expect(state.friendships).toHaveLength(0);
+    expect(emitter.emitToUser).not.toHaveBeenCalled();
   });
 
   it('once the requester is reinstated the same request can be accepted', async () => {

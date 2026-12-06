@@ -106,7 +106,7 @@ A suspended viewer still gets a 401 from `JwtAuthGuard`.
 ### A suspended requester's request cannot be accepted
 `FriendsService.acceptRequest` now reads the requester's status inside its
 existing transaction, after the pair lock and the friend slots and before
-anything else.
+anything else. It reads it with `SELECT ... FOR SHARE` (below).
 
 - **If the requester is not ACTIVE:** it throws the same 404 "Friend request
   not found" as an unknown request.
@@ -118,6 +118,45 @@ anything else.
   requester always gets the same answer, whatever else is going on.
 - **Unchanged:** the friend limits, the lock order and the notifications
   written on accept.
+
+### Status reads hold the player's row (`FOR SHARE`)
+A plain read would leave a window (review finding L-1 on PR #44):
+
+- **Accept:** it could read ACTIVE, an admin suspension could then commit,
+  and accept would still create the friendship and notify the suspended
+  player.
+- **Send:** `sendRequest` checks the target's status before its
+  transaction. A crossed request could therefore accept a request from a
+  player suspended in between, and a plain send could create a new request
+  to them.
+
+Both paths now read the status with `SELECT status FROM users WHERE id = $1
+FOR SHARE` (`FriendsService.isActiveForShare`). This happens inside the
+transaction, after the pair lock and friend slots. A non-ACTIVE accept
+requester gets the 404 "Friend request not found"; a non-ACTIVE send target
+gets the 404 "Player not found", the same as the existing quick check.
+
+**Why `FOR SHARE`:**
+- **The conflict:** suspending or reinstating is an `UPDATE` of
+  `users.status`, which takes `FOR NO KEY UPDATE` on the row. That conflicts
+  with `FOR SHARE`.
+- **Suspension first:** if a suspension is in progress, the read waits for
+  it to commit and then sees SUSPENDED.
+- **Read first:** if the read comes first, the suspension waits for the
+  friend transaction to commit, which is the same as being suspended just
+  after.
+- **Not `FOR KEY SHARE`:** it does not conflict with a non-key update, so it
+  would change nothing.
+
+**No deadlock:**
+- **Lock order:** the row lock is taken only after the advisory pair and
+  friend-slot locks.
+- **The other side:** no transaction that writes `users` rows (suspend,
+  reinstate, last login, profile and password changes, password reset,
+  verification) takes those advisory locks or locks any friend row.
+- **Shared holders:** several `FOR SHARE` holders do not block each other.
+- **Cost:** a player's own login or profile write can wait a few
+  milliseconds behind a friend operation in progress on them.
 
 ### Lookup is socially throttled
 `GET /users/lookup` now carries `@SocialThrottle()`, the same opt-in `social`
@@ -149,8 +188,14 @@ throttler as sending friend requests:
   and in Find a player from one server answer, whatever the size of the
   player's lists. That change is the mobile PR.
 - **Cost:** each profile or lookup response costs two more indexed reads.
-- **Rate limit:** lookup now shares the per-IP `social` budget. Players
-  behind one carrier IP share it, the same caveat as the other social routes.
+- **Rate limit:** lookup now has its own `social` budget per IP: 20 per
+  minute by default, counted separately from every other socially throttled
+  route, because `@nestjs/throttler` keys each budget by controller, handler,
+  throttler name and IP.
+  - **Shared IP:** players behind one carrier IP share that budget, the same
+    caveat as the other social routes.
+  - **Before login:** the throttle runs before authentication, so requests
+    without a token also count, and get 429 instead of 401 once it is spent.
 - **Nothing else changes:** no schema, migration, admin, financial or game
   changes. Usernames stay case-sensitive; that question (G3) is a separate
   investigation needing its own approval.

@@ -593,6 +593,93 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
       expect(await friendshipBetween(a.userId, b.userId)).toBe(1);
     });
 
+    /**
+     * An admin suspension in flight: `UPDATE users SET status` in a
+     * test-owned transaction, held open until released (Phase 14.7, review
+     * L-1). It takes FOR NO KEY UPDATE on the row, so a FOR SHARE read waits.
+     */
+    async function holdSuspension(p: Player) {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let pid!: number;
+      let acquired!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        acquired = resolve;
+      });
+      const held = prisma.$transaction(
+        async (tx) => {
+          await tx.user.update({
+            where: { id: p.userId },
+            data: { status: 'SUSPENDED' },
+          });
+          const [row] = await tx.$queryRaw<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid`;
+          pid = row.pid;
+          acquired();
+          await gate;
+        },
+        { maxWait: 10_000, timeout: 20_000 },
+      );
+      await ready;
+      return { pid, release, held };
+    }
+
+    it('an accept racing an uncommitted suspension waits for it on the row lock, then answers 404', async () => {
+      const a = await registerUser('sr5a');
+      const b = await registerUser('sr5b');
+      const req = (await send(a, b).expect(201)).body.id as string;
+      const suspension = await holdSuspension(a);
+
+      const pending = accept(b, req).then((r) => r);
+      // Released even if an assertion fails.
+      try {
+        const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+        expect(blocked[0].wait_event_type).toBe('Lock');
+        expect(blocked[0].query).toMatch(/FOR SHARE/);
+      } finally {
+        suspension.release();
+        await suspension.held;
+      }
+      const res = await pending;
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe('Friend request not found');
+      expect(
+        (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+          .status,
+      ).toBe('PENDING');
+      expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+    });
+
+    it("a crossed send racing the other player's uncommitted suspension waits, then answers 404 and accepts nothing", async () => {
+      const a = await registerUser('sr6a');
+      const b = await registerUser('sr6b');
+      const req = (await send(a, b).expect(201)).body.id as string;
+      const suspension = await holdSuspension(a);
+
+      const pending = send(b, a).then((r) => r);
+      try {
+        const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+        expect(blocked[0].wait_event_type).toBe('Lock');
+        expect(blocked[0].query).toMatch(/FOR SHARE/);
+      } finally {
+        suspension.release();
+        await suspension.held;
+      }
+      const res = await pending;
+
+      expect(res.status).toBe(404);
+      expect(res.body.message).toBe('Player not found');
+      expect(
+        (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+          .status,
+      ).toBe('PENDING');
+      expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+    });
+
     it('the addressee can still decline it', async () => {
       const a = await registerUser('sr4a');
       const b = await registerUser('sr4b');
