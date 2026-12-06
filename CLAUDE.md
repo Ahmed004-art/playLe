@@ -90,12 +90,13 @@ and merged through its own reviewed PR. Complete:
 - 14.4 betting history (PR #39, ADR-034);
 - 14.5 player reporting (PR #40, merge commit `02f87fa`, ADR-035).
 
-**Phase 14.6 has not been started** and must not be begun without the
-owner's explicit approval. No Phase 14 milestone changes wallet, ledger,
+**Phase 14.6 - In-game quick chat** (ADR-036) was approved by the owner and
+is implemented in its own PR, **awaiting review; not merged**. No later
+milestone may be begun without the owner's explicit approval. No Phase 14 milestone changes wallet, ledger,
 stake, payout, settlement or fee logic. Disabled games stay disabled, and
 real-money gaming and Monime Live stay off unless the owner authorizes
 them. Deferred review findings and open items are tracked in
-`docs/development/OUTSTANDING_WORK.md` (items 38-45 cover Phase 14).
+`docs/development/OUTSTANDING_WORK.md` (items 38-46 cover Phase 14).
 
 Phase 13 (integration and reliability, see
 [PHASE_13_PLAN.md](docs/development/PHASE_13_PLAN.md)) and the Penalty

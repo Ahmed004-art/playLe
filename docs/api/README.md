@@ -213,6 +213,13 @@ Realtime: `notification:new` `{ notification, unreadCount }` to the recipient.
 | `GET /api/v1/admin/reports/:id` | ADMIN. The same plus `reportsAgainstPlayer: { open, total }`. |
 | `POST /api/v1/admin/reports/:id/decision` | ADMIN (CSRF for cookie sessions). `{ decision: REVIEWED\|DISMISSED\|ACTIONED, reason }` (reason 10-500 characters). OPEN reports only (409 otherwise). Audited as `REPORT_*` with `targetType: 'REPORT'`. Changes nothing else. |
 
+### In-game quick chat (Phase 14.6 - ADR-036)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/v1/matches/:id/chat` | Participants only (404 otherwise; 400 for a non-UUID id). `{ matchId, canChat, catalog: [{ id, category, text }], messages: [...] }`. `canChat` is true while the match is `ACTIVE` and you are still playing (not eliminated). `messages`: the 50 most recent, oldest first, empty unless `canChat`; messages from players with a block either way, or whose account is not active, are left out. |
+| `POST /api/v1/matches/:id/chat` | `{ messageId, clientMessageId }` - a catalog id and a UUID idempotency key; no text field (any extra field is a 400). 201 with `{ id, matchId, senderId, messageId, category, text, createdAt }` (the text from the server catalog). A retry with the same `clientMessageId` returns the same message, delivered once; the same key with a different message is a 409. 400 not a catalog message; 403 eliminated; 404 not your match; 409 match not in progress; 429 over 3 messages in 10 seconds or 60 in the match. Never changes the match, a stake, a settlement or a wallet. |
+
 ### Admin user, game and audit endpoints (Phase 14.2 - ADR-032; require `role: 'ADMIN'`)
 
 | Endpoint | Notes |
@@ -250,6 +257,7 @@ trusts the client's claim.
 | `match:completed` | `{ matchId, winnerUserId, resultIsDraw, terminationReason }` | When a match reaches a terminal status. `terminationReason` (Phase 9) is populated consistently across every terminal path (normal completion, disconnect forfeit, turn timeout, resignation, agreed draw) — previously only the disconnect-forfeit path included a (differently-named) reason field at all. The client still re-fetches rather than trusting this payload as authoritative. |
 | `challenge:received` / `challenge:resolved` | `{ challengeId }` | On challenge create / accept / decline / cancel / expire. |
 | `player:left` / `player:reconnected` | `{ matchId, userId }` | On disconnect/reconnect of a match participant. |
+| `match:chat` | `{ id, matchId, senderId, messageId, category, text, createdAt }` | Phase 14.6 (ADR-036): a quick-chat message, pushed to the sender's and each eligible recipient's **personal** room (never the match room) - not to eliminated, suspended or block-related players, nor outsiders. De-duplicate by `id`; after reconnecting, catch up with `GET /matches/:id/chat`. |
 
 No separate `stake_confirmed`/`settlement_completed` event exists
 (Phase 5): a stake reaching `ACTIVE` already pushes `match:state`, and

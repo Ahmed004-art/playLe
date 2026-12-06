@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radii.dart';
 import '../../theme/app_spacing.dart';
+import '../../chat/quick_chat_widgets.dart';
 import '../../reports/report_player_sheet.dart';
 import 'match_report_scope.dart';
 
@@ -155,6 +156,9 @@ class _MatchStatusBarState extends State<MatchStatusBar> {
                   ),
               ],
             ),
+          // Phase 14.6 (ADR-036): only inside a QuickChatScope, while chat
+          // is available.
+          ?quickChatButton(context),
           // Phase 14.5 (ADR-035): only inside a MatchReportScope.
           ?_reportButton(context),
         ],

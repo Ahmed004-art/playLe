@@ -29,6 +29,8 @@ import '../../features/social/match_history_screen.dart';
 import '../../features/betting/betting_detail_screen.dart';
 import '../../features/betting/betting_history_screen.dart';
 import '../betting/betting_repository.dart';
+import '../chat/quick_chat_controller.dart';
+import '../chat/quick_chat_repository.dart';
 import '../reports/report_repository.dart';
 import '../match/match_repository.dart';
 import '../../features/social/player_profile_screen.dart';
@@ -218,6 +220,12 @@ GoRouter buildAppRouter(
             walletController: walletController,
             disputesController: disputesController,
             reportRepository: sl<ReportRepository>(),
+            createQuickChat: (matchId, myUserId) => QuickChatController(
+              repository: sl<QuickChatRepository>(),
+              webSocketClient: sl<WebSocketClient>(),
+              matchId: matchId,
+              myUserId: myUserId,
+            ),
           );
         },
       ),

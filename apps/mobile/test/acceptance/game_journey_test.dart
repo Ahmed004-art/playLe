@@ -10,11 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:playle_mobile/core/auth/auth_controller.dart';
 import 'package:playle_mobile/core/challenges/challenges_controller.dart';
+import 'package:playle_mobile/core/chat/quick_chat_controller.dart';
+import 'package:playle_mobile/core/chat/quick_chat_widgets.dart';
 import 'package:playle_mobile/core/disputes/disputes_controller.dart';
 import 'package:playle_mobile/core/games/game_models.dart';
 import 'package:playle_mobile/core/games/games_controller.dart';
 import 'package:playle_mobile/core/match/match_controller.dart';
 import 'package:playle_mobile/core/match/match_models.dart';
+import 'package:playle_mobile/core/match/widgets/match_status_bar.dart';
 import 'package:playle_mobile/core/match_stakes/match_stake_models.dart';
 import 'package:playle_mobile/core/matchmaking/matchmaking_controller.dart';
 import 'package:playle_mobile/core/matchmaking/matchmaking_repository.dart';
@@ -34,6 +37,7 @@ import 'package:playle_mobile/features/tic_tac_toe/tic_tac_toe_screen.dart';
 
 import '../core/auth/fake_auth_repository.dart';
 import '../core/challenges/fake_challenges_repository.dart';
+import '../core/chat/fake_quick_chat_repository.dart';
 import '../core/disputes/fake_disputes_repository.dart';
 import '../core/games/fake_games_repository.dart';
 import '../core/match/fake_match_repository.dart';
@@ -182,22 +186,27 @@ Map<String, dynamic> _stateFor(String gameId) => switch (gameId) {
   _ => const {},
 };
 
-MatchInfo _match(String gameId, {String status = 'ACTIVE', int version = 0}) =>
-    MatchInfo(
-      id: 'match-1',
-      gameId: gameId,
-      status: status,
-      stateVersion: version,
-      state: _stateFor(gameId),
-      winnerUserId: null,
-      resultIsDraw: false,
-      supportsResignation: true,
-      supportsDraws: gameId != 'dice',
-      players: const [
-        MatchPlayerInfo(userId: 'user-1', seat: 0, connected: true),
-        MatchPlayerInfo(userId: 'user-2', seat: 1, connected: true),
-      ],
-    );
+MatchInfo _match(
+  String gameId, {
+  String status = 'ACTIVE',
+  int version = 0,
+  DateTime? turnDeadlineAt,
+}) => MatchInfo(
+  id: 'match-1',
+  gameId: gameId,
+  status: status,
+  stateVersion: version,
+  state: _stateFor(gameId),
+  winnerUserId: null,
+  resultIsDraw: false,
+  turnDeadlineAt: turnDeadlineAt,
+  supportsResignation: true,
+  supportsDraws: gameId != 'dice',
+  players: const [
+    MatchPlayerInfo(userId: 'user-1', seat: 0, connected: true),
+    MatchPlayerInfo(userId: 'user-2', seat: 1, connected: true),
+  ],
+);
 
 class _World {
   _World() {
@@ -211,6 +220,9 @@ class _World {
   final challengesRepo = FakeChallengesRepository();
   final matchRepo = FakeMatchRepository();
   final socket = FakeWebSocketClient();
+
+  /// Phase 14.6: when set, the match screen gets quick chat, as in the app.
+  FakeQuickChatRepository? quickChatRepo;
 
   late final auth = AuthController(authRepo);
   late final games = GamesController(gamesRepo);
@@ -266,6 +278,14 @@ class _World {
           matchController: newMatchController(),
           walletController: wallet,
           disputesController: disputes,
+          createQuickChat: quickChatRepo == null
+              ? null
+              : (matchId, myUserId) => QuickChatController(
+                  repository: quickChatRepo!,
+                  webSocketClient: socket,
+                  matchId: matchId,
+                  myUserId: myUserId,
+                ),
         ),
       ),
     ],
@@ -420,6 +440,101 @@ void main() {
 
     expect(find.text('Unsupported game: chess'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  // Phase 14.6 (ADR-036): MatchScreen supplies quick chat to every game
+  // screen through the shared status bar - no game screen knows about it.
+  for (final game in _games) {
+    testWidgets('${game.displayName}: quick chat sends and shows messages', (
+      tester,
+    ) async {
+      final chat = FakeQuickChatRepository();
+      final world = _World()
+        ..matchRepo.matchToReturn = _match(game.id)
+        ..quickChatRepo = chat;
+      await _launch(tester, world, initial: '/matches/match-1');
+      expect(find.byKey(QuickChatKeys.button), findsOneWidget);
+
+      world.socket.pushEvent(
+        quickChatEvent,
+        quickChatMessageJson(id: 'in-${game.id}'),
+      );
+      await tester.pump();
+      expect(find.byKey(QuickChatKeys.bubble), findsOneWidget);
+
+      await tester.tap(find.byKey(QuickChatKeys.button));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(QuickChatKeys.entry('good_luck')));
+      await tester.pumpAndSettle();
+      expect(chat.sends.single.matchId, 'match-1');
+      expect(chat.sends.single.messageId, 'good_luck');
+      expect(tester.takeException(), isNull);
+      await tester.pump(QuickChatBubbleLayer.showFor);
+      await tester.pumpAndSettle();
+    });
+  }
+
+  // Review M1: on every game's real screen, at narrow widths, a long incoming
+  // message's bubble stays in the app bar - clear of the status bar (turn,
+  // countdown, chat button) and of the close button.
+  for (final width in const [320.0, 360.0]) {
+    for (final game in _games) {
+      testWidgets(
+        '${game.displayName} at ${width.toInt()} px: the chat bubble never covers the status bar',
+        (tester) async {
+          final world = _World()
+            ..matchRepo.matchToReturn = _match(
+              game.id,
+              turnDeadlineAt: DateTime.now().add(const Duration(minutes: 2)),
+            )
+            ..quickChatRepo = FakeQuickChatRepository();
+          await _launch(
+            tester,
+            world,
+            initial: '/matches/match-1',
+            size: Size(width, 640),
+          );
+          final statusBar = tester.getRect(find.byType(MatchStatusBar));
+          final close = tester.getRect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.byType(IconButton),
+            ),
+          );
+
+          world.socket.pushEvent(
+            quickChatEvent,
+            quickChatMessageJson(
+              id: 'long-${game.id}',
+              text: "It's not over yet! I'm on a roll! Watch this!",
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(tester.takeException(), isNull);
+
+          final bubble = tester.getRect(find.byKey(QuickChatKeys.bubble));
+          expect(bubble.overlaps(statusBar), isFalse, reason: '$bubble');
+          expect(bubble.overlaps(close), isFalse, reason: '$bubble');
+          expect(bubble.right, lessThanOrEqualTo(width));
+          expect(tester.getRect(find.byType(MatchStatusBar)), statusBar);
+
+          await tester.pump(QuickChatBubbleLayer.showFor);
+          await tester.pumpAndSettle();
+          expect(find.byKey(QuickChatKeys.bubble), findsNothing);
+        },
+      );
+    }
+  }
+
+  testWidgets('quick chat is not offered once the match is over', (
+    tester,
+  ) async {
+    final world = _World()
+      ..matchRepo.matchToReturn = _match('tic_tac_toe', status: 'COMPLETED')
+      ..quickChatRepo = (FakeQuickChatRepository()..canChat = false);
+    await _launch(tester, world, initial: '/matches/match-1');
+    expect(find.byKey(QuickChatKeys.button), findsNothing);
   });
 
   testWidgets('a move by the opponent pushed by the server is shown', (
