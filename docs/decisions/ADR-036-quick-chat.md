@@ -1,7 +1,8 @@
 # ADR-036: In-game quick chat
 
 ## Status
-Proposed (2026-11-30). Phase 14.6, approved by the owner, awaiting review.
+Accepted (2026-12-06). Phase 14.6, approved by the owner; merged in PR #42
+(merge commit `13e3bf2`).
 
 ## Context
 Players in a match had no way to talk to each other. The owner asked for
