@@ -44,9 +44,22 @@ function build(
     users?: UserRow[];
     blocks?: { blockerId: string; blockedId: string }[];
     statsRow?: { wins: bigint; losses: bigint; draws: bigint } | undefined;
+    friendships?: { userLowId: string; userHighId: string }[];
+    requests?: {
+      id: string;
+      requesterId: string;
+      status: string;
+      pendingPairKey: string | null;
+    }[];
   } = {},
 ) {
-  const { users = [], blocks = [], statsRow } = options;
+  const {
+    users = [],
+    blocks = [],
+    statsRow,
+    friendships = [],
+    requests = [],
+  } = options;
   const prisma = {
     user: {
       findUnique: vi.fn((args: { where: { id: string } }) =>
@@ -64,6 +77,31 @@ function build(
       ),
     },
     userBlock: { findMany: vi.fn(() => Promise.resolve(blocks)) },
+    friendship: {
+      findUnique: vi.fn(
+        (args: {
+          where: {
+            userLowId_userHighId: { userLowId: string; userHighId: string };
+          };
+        }) => {
+          const { userLowId, userHighId } = args.where.userLowId_userHighId;
+          return Promise.resolve(
+            friendships.find(
+              (f) => f.userLowId === userLowId && f.userHighId === userHighId,
+            ) ?? null,
+          );
+        },
+      ),
+    },
+    friendRequest: {
+      findUnique: vi.fn((args: { where: { pendingPairKey: string } }) =>
+        Promise.resolve(
+          requests.find(
+            (r) => r.pendingPairKey === args.where.pendingPairKey,
+          ) ?? null,
+        ),
+      ),
+    },
     $queryRaw: vi.fn(() =>
       Promise.resolve(statsRow === undefined ? [] : [statsRow]),
     ),
@@ -80,6 +118,7 @@ const PUBLIC_PROFILE_KEYS = [
   'gamesPlayed',
   'id',
   'losses',
+  'relationship',
   'username',
   'wins',
 ];
@@ -103,6 +142,7 @@ describe('ProfilesService.getProfile', () => {
       wins: 3,
       losses: 2,
       draws: 1,
+      relationship: { state: 'NONE', requestId: null },
     });
     const json = JSON.stringify(profile);
     for (const secret of [
@@ -172,7 +212,12 @@ describe('ProfilesService.getProfile', () => {
       blocks: [{ blockerId: 'v', blockedId: 'p' }],
     });
 
-    expect((await service.getProfile('v', 'p')).id).toBe('p');
+    const profile = await service.getProfile('v', 'p');
+    expect(profile.id).toBe('p');
+    expect(profile.relationship).toEqual({
+      state: 'BLOCKED_BY_YOU',
+      requestId: null,
+    });
   });
 
   it('is hidden when both have blocked each other (the other side blocked the viewer)', async () => {
@@ -192,8 +237,115 @@ describe('ProfilesService.getProfile', () => {
   it('lets a player open their own profile without any block lookup', async () => {
     const { service, prisma } = build({ users: [user('v')] });
 
-    expect((await service.getProfile('v', 'v')).id).toBe('v');
+    const own = await service.getProfile('v', 'v');
+    expect(own.id).toBe('v');
+    expect(own.relationship).toEqual({ state: 'SELF', requestId: null });
     expect(prisma.userBlock.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProfilesService.relationshipFor (Phase 14.7 - ADR-037)', () => {
+  // 'a' < 'b', so the canonical pair is (a, b) and its key is 'a:b'.
+  const NO_BLOCKS = { blockedByViewer: false, blockedViewer: false };
+  const pending = (id: string, requesterId: string) => ({
+    id,
+    requesterId,
+    status: 'PENDING',
+    pendingPairKey: 'a:b',
+  });
+
+  it('SELF for the viewer, without touching the database', async () => {
+    const { service, prisma } = build();
+
+    expect(await service.relationshipFor('a', 'a', undefined)).toEqual({
+      state: 'SELF',
+      requestId: null,
+    });
+    expect(prisma.friendship.findUnique).not.toHaveBeenCalled();
+    expect(prisma.friendRequest.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('BLOCKED_BY_YOU when the viewer blocked them, without reading friendships or requests', async () => {
+    const { service, prisma } = build();
+
+    expect(
+      await service.relationshipFor('a', 'b', {
+        blockedByViewer: true,
+        blockedViewer: false,
+      }),
+    ).toEqual({ state: 'BLOCKED_BY_YOU', requestId: null });
+    expect(prisma.friendship.findUnique).not.toHaveBeenCalled();
+    expect(prisma.friendRequest.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('FRIEND from the canonical friendship row, whichever side asks', async () => {
+    const { service } = build({
+      friendships: [{ userLowId: 'a', userHighId: 'b' }],
+    });
+
+    expect(await service.relationshipFor('a', 'b', NO_BLOCKS)).toEqual({
+      state: 'FRIEND',
+      requestId: null,
+    });
+    expect(await service.relationshipFor('b', 'a', NO_BLOCKS)).toEqual({
+      state: 'FRIEND',
+      requestId: null,
+    });
+  });
+
+  it('REQUEST_SENT with the id to the sender, REQUEST_RECEIVED with the same id to the recipient', async () => {
+    const { service, prisma } = build({ requests: [pending('req-1', 'a')] });
+
+    expect(await service.relationshipFor('a', 'b', NO_BLOCKS)).toEqual({
+      state: 'REQUEST_SENT',
+      requestId: 'req-1',
+    });
+    expect(await service.relationshipFor('b', 'a', NO_BLOCKS)).toEqual({
+      state: 'REQUEST_RECEIVED',
+      requestId: 'req-1',
+    });
+    expect(prisma.friendRequest.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { pendingPairKey: 'a:b' } }),
+    );
+  });
+
+  it('NONE when there is nothing between them', async () => {
+    const { service } = build();
+
+    expect(await service.relationshipFor('a', 'b', NO_BLOCKS)).toEqual({
+      state: 'NONE',
+      requestId: null,
+    });
+  });
+
+  it('ignores a request row that is not PENDING', async () => {
+    const { service } = build({
+      requests: [{ ...pending('req-1', 'a'), status: 'DECLINED' }],
+    });
+
+    expect((await service.relationshipFor('a', 'b', NO_BLOCKS)).state).toBe(
+      'NONE',
+    );
+  });
+
+  it('a friendship wins over a stray pending request (precedence safeguard)', async () => {
+    const { service } = build({
+      friendships: [{ userLowId: 'a', userHighId: 'b' }],
+      requests: [pending('req-1', 'b')],
+    });
+
+    expect(await service.relationshipFor('a', 'b', NO_BLOCKS)).toEqual({
+      state: 'FRIEND',
+      requestId: null,
+    });
+  });
+
+  it('only ever exposes a state and a request id', async () => {
+    const { service } = build({ requests: [pending('req-1', 'b')] });
+
+    expect(
+      Object.keys(await service.relationshipFor('a', 'b', NO_BLOCKS)).sort(),
+    ).toEqual(['requestId', 'state']);
   });
 });
 

@@ -27,6 +27,9 @@ function build(
   const profilesService = {
     getProfile: vi.fn(() => Promise.resolve({ id: 'p' })),
     getSummaries: vi.fn(() => Promise.resolve([{ id: 'a' }])),
+    relationshipFor: vi.fn(() =>
+      Promise.resolve({ state: 'NONE', requestId: null }),
+    ),
   };
   const blocksService = {
     relationBetween: vi.fn(() => Promise.resolve(relation)),
@@ -42,26 +45,37 @@ function build(
 const target = { id: 'target', username: 'tee', status: 'ACTIVE' };
 
 describe('UsersController.lookup', () => {
-  it('resolves an exact username for a player nobody has blocked, unchanged', async () => {
-    const { controller, blocksService } = build({ found: target });
+  it('resolves an exact username for a player nobody has blocked, with the relationship', async () => {
+    const { controller, blocksService, profilesService } = build({
+      found: target,
+    });
 
     expect(await controller.lookup(viewer, 'tee')).toEqual({
       id: 'target',
       username: 'tee',
+      relationship: { state: 'NONE', requestId: null },
     });
     expect(blocksService.relationBetween).toHaveBeenCalledWith(
       'viewer',
       'target',
     );
+    // The relationship is computed for the authenticated viewer, from the
+    // block relation the visibility check already loaded.
+    expect(profilesService.relationshipFor).toHaveBeenCalledWith(
+      'viewer',
+      'target',
+      NONE,
+    );
   });
 
-  it('returns only id and username', async () => {
+  it('returns only id, username and the relationship', async () => {
     const { controller } = build({
       found: { ...target, email: 'x@example.com' } as never,
     });
 
     expect(Object.keys(await controller.lookup(viewer, 'tee')).sort()).toEqual([
       'id',
+      'relationship',
       'username',
     ]);
   });
@@ -94,6 +108,18 @@ describe('UsersController.lookup', () => {
     });
 
     expect((await controller.lookup(viewer, 'tee')).id).toBe('target');
+  });
+
+  it('never computes a relationship for a hidden player', async () => {
+    const { controller, profilesService } = build({
+      found: target,
+      relation: { blockedByViewer: true, blockedViewer: true },
+    });
+
+    await expect(controller.lookup(viewer, 'tee')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(profilesService.relationshipFor).not.toHaveBeenCalled();
   });
 
   it('hides a player when both have blocked each other', async () => {
@@ -134,12 +160,17 @@ describe('UsersController.lookup', () => {
   });
 
   it('lets a player look themselves up, with no block lookup', async () => {
-    const { controller, blocksService } = build({
+    const { controller, blocksService, profilesService } = build({
       found: { id: 'viewer', username: 'me', status: 'ACTIVE' },
     });
 
     expect((await controller.lookup(viewer, 'me')).id).toBe('viewer');
     expect(blocksService.relationBetween).not.toHaveBeenCalled();
+    expect(profilesService.relationshipFor).toHaveBeenCalledWith(
+      'viewer',
+      'viewer',
+      undefined,
+    );
   });
 });
 

@@ -242,6 +242,20 @@ export class FriendsService {
       await lockUserPair(tx, request.requesterId, request.addresseeId);
       await lockFriendSlots(tx, request.requesterId, request.addresseeId);
 
+      // A suspended or disabled requester's request is hidden from the inbox
+      // (`listRequests`), so it must not be acceptable by id either (Phase
+      // 14.7 - ADR-037): the same 404 as a request that does not exist. The
+      // throw rolls back, so the request stays PENDING and reappears - and
+      // can be accepted - if the requester is reinstated. Read under the
+      // pair lock, after anything already in flight for this pair.
+      const requester = await tx.user.findUnique({
+        where: { id: request.requesterId },
+        select: { status: true },
+      });
+      if (requester?.status !== 'ACTIVE') {
+        throw new NotFoundException('Friend request not found');
+      }
+
       const relation = await this.blocksService.relationBetween(
         request.requesterId,
         request.addresseeId,

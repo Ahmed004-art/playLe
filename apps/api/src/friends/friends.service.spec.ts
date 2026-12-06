@@ -805,6 +805,63 @@ describe('FriendsService.acceptRequest', () => {
     expect(declined.state.friendships).toHaveLength(0);
   });
 
+  it('a suspended requester: the same 404 as an unknown request, still PENDING, no friendship, nobody told (Phase 14.7)', async () => {
+    const { service, state, emitter, db } = build({
+      users: ids('a', 'b'),
+      inactive: ids('a'),
+      requests: [pending()],
+    });
+
+    const hidden = await service
+      .acceptRequest('b', 'req')
+      .catch((e: NotFoundException) => e);
+    const unknown = await service
+      .acceptRequest('b', 'nope')
+      .catch((e: NotFoundException) => e);
+
+    expect(hidden).toBeInstanceOf(NotFoundException);
+    expect((hidden as NotFoundException).getResponse()).toEqual(
+      (unknown as NotFoundException).getResponse(),
+    );
+    expect(state.requests[0]).toMatchObject({
+      status: 'PENDING',
+      pendingPairKey: 'a:b',
+    });
+    expect(state.friendships).toHaveLength(0);
+    expect(emitter.emitToUser).not.toHaveBeenCalled();
+    expect(db.friendRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("reads the requester's status under the pair lock, before claiming the row", async () => {
+    const { service, log } = build({
+      users: ids('a', 'b'),
+      requests: [pending()],
+    });
+
+    await service.acceptRequest('b', 'req');
+
+    const begin = idx(log, 'tx:begin');
+    const statusRead = log.indexOf('user.findUnique', begin);
+    expect(statusRead).toBeGreaterThan(begin + 3);
+    expect(statusRead).toBeLessThan(idx(log, 'request.updateMany'));
+  });
+
+  it('once the requester is reinstated the same request can be accepted', async () => {
+    const { service, state } = build({
+      users: ids('a', 'b'),
+      inactive: ids('a'),
+      requests: [pending()],
+    });
+    await expect(service.acceptRequest('b', 'req')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+
+    state.users.get('a')!.status = 'ACTIVE';
+
+    expect((await service.acceptRequest('b', 'req')).status).toBe('ACCEPTED');
+    expect(state.friendships).toHaveLength(1);
+  });
+
   describe('the friend limit', () => {
     const friends = Array.from(
       { length: MAX_FRIENDS },

@@ -419,12 +419,16 @@ describe('Blocking (e2e)', () => {
         });
       });
       const pending = accept(b, created.body.id).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-      expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
-
-      lock.release();
-      await lock.held;
+      // Released even if an assertion fails, so the held transaction
+      // never outlives the test (and stalls `afterAll`).
+      try {
+        const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+        expect(blocked[0].wait_event_type).toBe('Lock');
+        expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+      } finally {
+        lock.release();
+        await lock.held;
+      }
       const res = await pending;
 
       expect(res.status).toBe(409);
@@ -442,11 +446,15 @@ describe('Blocking (e2e)', () => {
 
       const lock = await holdPairLock(a, b);
       const pending = block(a, b).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-
-      lock.release();
-      await lock.held;
+      // Released even if an assertion fails, so the held transaction
+      // never outlives the test (and stalls `afterAll`).
+      try {
+        const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+        expect(blocked[0].wait_event_type).toBe('Lock');
+      } finally {
+        lock.release();
+        await lock.held;
+      }
       const res = await pending;
 
       expect(res.status).toBe(200);
