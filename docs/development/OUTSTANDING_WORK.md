@@ -1057,15 +1057,19 @@ PR #44 (merge commit `b892d92`), which approved it; none is scheduled.
 ### 49. Mobile social connections: deferred review notes (Phase 14.7 PR B, PR #46)
 **Status**: Deferred, non-blocking. Recorded from the independent reviews of
 PR #46 (merge commit `764cdb0`). The final review approved it with no
-Critical, High, Medium or Low findings; the earlier review's Medium (409
-refusals shown as stale) and Low findings were fixed in the PR before merge.
-None of these is scheduled. **Severity**: Informational.
+Critical, High, Medium or Low findings. Of the earlier review's findings,
+M1 (409 refusals shown as stale), L1 (Friends lists stale after acting on a
+profile) and L3 (missing tests) were fixed in the PR before merge. L2 (a
+failed refresh after a successful action shows the error view, with Retry)
+was accepted as is. None of these is scheduled. **Severity**: Informational.
 - **The profile's Challenge wiring is untested end to end.**
   - **The gap:** Challenge appears only when the profile screen is given the
-    challenge flow. The app's router gives it (`app_router.dart`), but no
-    test runs the production router, so a wiring mistake would silently
-    hide Challenge.
-  - **Fix:** a small test that builds the real `/players/:userId` route.
+    challenge flow. The production router's `/players/:userId` route gives
+    it (`app_router.dart`). `auth_routing_test.dart` builds the production
+    router, but no test exercises that route, so a wiring mistake would
+    silently hide Challenge.
+  - **Fix:** a small test that opens the production router's
+    `/players/:userId` route and checks Challenge on a friend's profile.
 - **Find a player uses more of the lookup limit.** Every action in Find a
   player is followed by one more lookup, and lookups share the per-IP
   `social` limit of 20 a minute (item 48). A burst of actions could show a

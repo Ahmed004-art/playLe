@@ -235,17 +235,24 @@ The app acts only on the relationship the server returns, never on its own
 - **One action at a time, then re-fetch:** while an action runs every other
   is refused. Afterwards the profile is fetched again, whether the action
   succeeded or failed.
-- **Stale or refused:**
+- **Stale or refused (relationship actions):** add, cancel, accept,
+  decline, remove, block and unblock.
   - **401:** sign in again.
   - **404:** always stale: "This changed - refreshed."
   - **409:** stale only if the re-fetched relationship differs (or the player
     is no longer visible). Otherwise it was a refusal - a friend-list or
     pending-request limit - and the server's own message is shown.
+- **Challenge keeps the challenge flow's own messages:** the stale-profile
+  rule above does not apply to it.
+  - **401:** sign in again.
+  - **404:** "That player is unavailable right now."
+  - **409 and other refusals:** the server's own reason, never "This
+    changed - refreshed."
 - **Find a player:** accepts and cancels by the lookup's `requestId`,
   unblocks by user id, and looks the player up again after every action.
 - **Notifications:** `FRIEND_REQUEST_RECEIVED` opens `/friends?tab=requests`
-  and `FRIEND_REQUEST_ACCEPTED` `/friends?tab=friends`; any other `tab`
-  opens Friends.
+  and `FRIEND_REQUEST_ACCEPTED` `/friends?tab=friends`. `?tab=blocked` opens
+  the Blocked tab, and an unrecognised `tab` opens Friends.
 - **Friends lists:** they are re-fetched when a profile opened from them
   closes, since the server sends no realtime event for remove, block,
   unblock or cancel.

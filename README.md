@@ -34,8 +34,7 @@ receives the remaining 90%.
 >     relationship (add, cancel, accept, decline, remove, block, unblock,
 >     and challenge a friend); Find a player acts on the server's
 >     relationship; friend-request notifications open the right tab.
->
->   Design: [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
+>   - Design: [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
 >
 > **No later Phase 14 milestone has been approved or started**; each needs
 > the owner's approval first.
@@ -454,9 +453,11 @@ this repository.
       - blocked by you: Unblock;
       - your own profile, or a state the app does not know: nothing.
     - **Behaviour:** one action runs at a time, and the profile is
-      re-fetched after every action. A stale answer says "This changed -
-      refreshed."; a refusal such as a friend-list limit shows the server's
-      own reason.
+      re-fetched after every action. For the relationship actions, a stale
+      answer says "This changed - refreshed." and a refusal such as a
+      friend-list limit shows the server's own reason. Challenge keeps the
+      challenge flow's own messages: a 404 says "That player is unavailable
+      right now." and a 409 shows the server's reason.
     - **Find a player:** acts on the lookup's relationship and request id,
       not on the loaded lists, and looks the player up again after each
       action.
