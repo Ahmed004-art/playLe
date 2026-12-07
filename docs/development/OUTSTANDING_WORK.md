@@ -944,7 +944,9 @@ decided deliberately later:
 
 ### 47. Quick chat: deferred review findings (Phase 14.6, PR #42)
 **Status**: Deferred, non-blocking. Recorded from the independent reviews of
-PR #42, which approved it with minor issues; none is scheduled:
+PR #42, which approved it with minor issues. One bullet, the flaky friends
+test, has since been fixed (Phase 14.7 PR A, PR #44). None of the others is
+scheduled:
 - **Rejected sends take the match row lock (L1).** Requests that end in a
   429, and retries of an already-sent message, still briefly take the match
   row `FOR SHARE`, and the wait has no lock timeout (see item 43). Do the
@@ -978,8 +980,76 @@ PR #42, which approved it with minor issues; none is scheduled:
   module removed from the code would make chat for its old matches fail with
   a 500. Lock keys can collide, which only makes two senders wait for each
   other.
-- **Flaky test.** The friends test "a send waits for the pair lock…" is
-  timing-dependent: `waitForBackendBlockedBy` can see a blocked connection
-  before Postgres records what it is waiting for. It is unrelated to chat.
+- **Flaky test - fixed (Phase 14.7 PR A).** The friends test "a send waits
+  for the pair lock…" was timing-dependent: `waitForBackendBlockedBy` could
+  see a blocked connection before Postgres recorded what it was waiting for.
+  **Evidence:** PR #44 (merge commit `b892d92`).
+  - **The helper:** `test/pg-locks.ts` now waits until every blocked
+    connection reports a wait event.
+  - **Lock release:** the friends and blocks race tests release their locks
+    through `releaseAndSettle`.
+  - **CI:** all three jobs passed on `main` at `b892d92`.
+  - **Still open:** the private copy in match-stakes (item 48).
+
+**Owner**: project owner.
+
+### 48. Social connections: deferred review findings (Phase 14.7 PR A, PR #44)
+**Status**: Deferred, non-blocking. Recorded from the independent reviews of
+PR #44 (merge commit `b892d92`), which approved it; none is scheduled.
+**Severity**: Low (the first two), Informational (the rest).
+- **Copied lock-wait code in match-stakes.**
+  - **Where:** `apps/api/test/match-stakes.e2e-spec.ts` (about lines
+    617-635) has its own copy of the old `waitForBackendBlockedBy`.
+  - **The flaw:** it returns as soon as a blocked connection appears, before
+    Postgres has recorded the wait event. Its `wait_event_type === 'Lock'`
+    check can therefore still fail at random.
+  - **Why it's safe meanwhile:** its `finally` releases the gate and settles
+    both sweeps, so a failure cannot leave a transaction open.
+  - **Fix:** use the shared helper from `test/pg-locks.ts`. It is test-only,
+    but it lives in a settlement test file.
+- **A lock wait that briefly isn't `Lock`.**
+  - **The gap:** `waitForBackendBlockedBy` now waits until every blocked
+    connection reports a wait event. In very rare cases, a waiter can
+    briefly report a different kind of wait (an LWLock wait, for example on
+    the lock manager) between being queued and going to sleep. A caller's
+    `'Lock'` check would then fail.
+  - **The timeout message:** if a connection is blocked but never reports a
+    wait event, the timeout error still says "No backend became blocked".
+  - **Fix:** poll until every row reports `'Lock'`, and include the last
+    rows seen in the timeout error. No assertion would be weakened.
+- **Monitor 429s from username lookup in production.**
+  - **The limit:** `GET /users/lookup` now has its own `social` budget per
+    IP, 20 per minute by default (ADR-037). Players behind one carrier NAT
+    IP share it.
+  - **Before login:** the throttle runs before authentication, so requests
+    without a token also count, and get 429 instead of 401 once the budget
+    is spent.
+  - **Older app versions:** their direct-challenge and Find-a-player lookups
+    show the generic error message on a 429.
+  - **Watch for:** 429 rates on this route after launch.
+  - **Also check:** `TRUST_PROXY_HOPS` is set behind a load balancer, or
+    every player shares one budget.
+  - **If needed:** consider a per-player tracker.
+- **Informational review notes (no action required):**
+  - **A lock holder can outlive an abandoned test.**
+    - **When:** only if the connection pool were exhausted.
+    - **What happens:** `holdTransaction` could take its lock after vitest
+      had given up on the test, at `RACE_TEST_TIMEOUT_MS`.
+    - **Why it's harmless:** the holder's 20 s transaction timeout ends it.
+      Each test uses new players, so it cannot affect another test.
+    - **Optional fix:** make that timeout slightly shorter than the test
+      budget.
+  - **A hung request makes the test time out.** If a production bug left a
+    request that never returned, `releaseAndSettle` would wait for it. The
+    test would then fail at its 15 s timeout rather than with the helper's
+    message. That is still a loud, correct failure.
+  - **Four concurrency tests correctly keep the default timeout.** These
+    are the four parallel tests in the race sections: one in the blocks
+    suite's block-vs-challenge-accept race section, and three in the friends
+    suite's block-vs-friend-operation race section. They run requests in
+    parallel, but hold no test-owned lock and never call
+    `waitForBackendBlockedBy`, so they don't need `RACE_TEST_TIMEOUT_MS`.
+    Other parallel tests elsewhere in the suites also keep the default, for
+    the same reason.
 
 **Owner**: project owner.
