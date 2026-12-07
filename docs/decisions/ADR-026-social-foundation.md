@@ -79,6 +79,9 @@ and summaries so they cannot drift apart:
 
 - The **blocker can still resolve and open the player they blocked**, so they
   can see who it is and unblock them; the blocked player cannot do the reverse.
+  Since Phase 14.7 both responses also carry the viewer's own `relationship`
+  (`BLOCKED_BY_YOU` for that case); there is still no state for "they blocked
+  you" - see [ADR-037](ADR-037-relationship-on-profile.md).
 - Summaries are stricter because they label lists (match history, friends): a
   list must never name a player who has a block against the viewer or whom the
   viewer has a block against.
@@ -185,7 +188,8 @@ every named throttler to every route, `social` carries a `skipIf` that skips
 any route not marked `@SocialThrottle()`, so registering it changes the rate
 limit of no existing endpoint. Block/unblock/list and friend-request **sending**
 are marked (`POST /friends/requests`); accept, decline, cancel, remove and the
-lists are not.
+lists are not. Phase 14.7 (ADR-037) also marks exact username lookup
+(`GET /users/lookup`).
 
 ### Friends (PR 3)
 
@@ -212,7 +216,7 @@ lists are not.
 |---|---|
 | `POST /friends/requests` `{userId}` | Send. `201`. Crossed request -> accepts theirs (response `status: ACCEPTED`). |
 | `GET /friends/requests?direction=incoming\|outgoing` | Pending requests, newest first, cursor-paged. Default incoming. |
-| `POST /friends/requests/:id/accept` | Recipient only. |
+| `POST /friends/requests/:id/accept` | Recipient only. Since Phase 14.7 (ADR-037), `404` "Friend request not found" while the requester is not ACTIVE; the request stays PENDING. |
 | `POST /friends/requests/:id/decline` | Recipient only. |
 | `POST /friends/requests/:id/cancel` | Sender only. |
 | `GET /friends` | Friends with presence, cursor-paged. |

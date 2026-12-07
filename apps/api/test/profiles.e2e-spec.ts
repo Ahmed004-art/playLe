@@ -129,6 +129,42 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
       .send({ userId: target.userId })
       .expect(200);
 
+  const api = () => request(app.getHttpServer());
+  const sendRequest = (from: Player, to: Player) =>
+    api()
+      .post('/api/v1/friends/requests')
+      .set(auth(from))
+      .send({ userId: to.userId });
+  const requestAction = (
+    by: Player,
+    id: string,
+    action: 'accept' | 'decline' | 'cancel',
+  ) => api().post(`/api/v1/friends/requests/${id}/${action}`).set(auth(by));
+  const removeFriend = (by: Player, friend: Player) =>
+    api().delete(`/api/v1/friends/${friend.userId}`).set(auth(by));
+  const unblock = (by: Player, target: Player) =>
+    api().delete(`/api/v1/blocks/${target.userId}`).set(auth(by));
+
+  /** The viewer's relationship to `other`, as both endpoints report it. */
+  async function relationshipsOf(viewer: Player, other: Player) {
+    const fromProfile = (await profile(viewer, other.userId).expect(200)).body
+      .relationship;
+    const fromLookup = (await lookup(viewer, other.username).expect(200)).body
+      .relationship;
+    return { fromProfile, fromLookup };
+  }
+
+  /** Asserts both endpoints agree on the viewer's relationship to `other`. */
+  async function expectRelationship(
+    viewer: Player,
+    other: Player,
+    expected: { state: string; requestId: string | null },
+  ) {
+    const { fromProfile, fromLookup } = await relationshipsOf(viewer, other);
+    expect(fromProfile).toEqual(expected);
+    expect(fromLookup).toEqual(expected);
+  }
+
   type StoredMatch = {
     status: 'COMPLETED' | 'ABANDONED' | 'CANCELLED' | 'ACTIVE' | 'WAITING';
     players: Player[];
@@ -192,6 +228,7 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
         wins: 0,
         losses: 0,
         draws: 0,
+        relationship: { state: 'NONE', requestId: null },
       });
       const json = JSON.stringify(res.body);
       for (const secret of [
@@ -557,14 +594,245 @@ describe('Player profiles, summaries and lookup (e2e)', () => {
     });
   });
 
+  describe("the viewer's relationship (Phase 14.7 - ADR-037)", () => {
+    const NONE = { state: 'NONE', requestId: null };
+
+    it('SELF on your own profile and lookup', async () => {
+      const me = await registerUser('rl1');
+
+      await expectRelationship(me, me, { state: 'SELF', requestId: null });
+    });
+
+    it('NONE between strangers, on both endpoints and from both sides', async () => {
+      const a = await registerUser('rl2a');
+      const b = await registerUser('rl2b');
+
+      await expectRelationship(a, b, NONE);
+      await expectRelationship(b, a, NONE);
+    });
+
+    it('a pending request: REQUEST_SENT to the sender and REQUEST_RECEIVED to the recipient, with the same request id', async () => {
+      const a = await registerUser('rl3a');
+      const b = await registerUser('rl3b');
+      const req = (await sendRequest(a, b).expect(201)).body.id as string;
+
+      await expectRelationship(a, b, { state: 'REQUEST_SENT', requestId: req });
+      await expectRelationship(b, a, {
+        state: 'REQUEST_RECEIVED',
+        requestId: req,
+      });
+    });
+
+    it('the request id works for the action each side is offered', async () => {
+      const a = await registerUser('rl4a');
+      const b = await registerUser('rl4b');
+      await sendRequest(a, b).expect(201);
+
+      const received = (await profile(b, a.userId).expect(200)).body
+        .relationship.requestId as string;
+      await requestAction(b, received, 'accept').expect(200);
+
+      await expectRelationship(a, b, { state: 'FRIEND', requestId: null });
+      await expectRelationship(b, a, { state: 'FRIEND', requestId: null });
+    });
+
+    it('decline and cancel both return the pair to NONE', async () => {
+      const a = await registerUser('rl5a');
+      const b = await registerUser('rl5b');
+      const first = (await sendRequest(a, b).expect(201)).body.id as string;
+      await requestAction(b, first, 'decline').expect(200);
+      await expectRelationship(a, b, NONE);
+      await expectRelationship(b, a, NONE);
+
+      const sent = (await lookup(a, b.username).expect(200)).body;
+      expect(sent.relationship).toEqual(NONE);
+      const second = (await sendRequest(a, b).expect(201)).body.id as string;
+      const offered = (await lookup(a, b.username).expect(200)).body
+        .relationship;
+      expect(offered).toEqual({ state: 'REQUEST_SENT', requestId: second });
+      await requestAction(a, offered.requestId, 'cancel').expect(200);
+      await expectRelationship(a, b, NONE);
+      await expectRelationship(b, a, NONE);
+    });
+
+    it('a crossed request becomes FRIEND for both', async () => {
+      const a = await registerUser('rl6a');
+      const b = await registerUser('rl6b');
+      await sendRequest(a, b).expect(201);
+
+      const crossed = await sendRequest(b, a).expect(201);
+      expect(crossed.body.status).toBe('ACCEPTED');
+
+      await expectRelationship(a, b, { state: 'FRIEND', requestId: null });
+      await expectRelationship(b, a, { state: 'FRIEND', requestId: null });
+    });
+
+    it('removing a friend returns both sides to NONE', async () => {
+      const a = await registerUser('rl7a');
+      const b = await registerUser('rl7b');
+      await sendRequest(a, b).expect(201);
+      await sendRequest(b, a).expect(201);
+
+      await removeFriend(b, a).expect(204);
+
+      await expectRelationship(a, b, NONE);
+      await expectRelationship(b, a, NONE);
+    });
+
+    it('blocking a friend: BLOCKED_BY_YOU for the blocker, a plain 404 for the blocked player; unblocking restores nothing', async () => {
+      const a = await registerUser('rl8a');
+      const b = await registerUser('rl8b');
+      await sendRequest(a, b).expect(201);
+      await sendRequest(b, a).expect(201);
+
+      await block(a, b);
+      await expectRelationship(a, b, {
+        state: 'BLOCKED_BY_YOU',
+        requestId: null,
+      });
+      await profile(b, a.userId).expect(404);
+      await lookup(b, a.username).expect(404);
+
+      await unblock(a, b).expect(204);
+      await expectRelationship(a, b, NONE);
+      await expectRelationship(b, a, NONE);
+    });
+
+    it('blocking cancels a pending request: no request id survives on the blocker side', async () => {
+      const a = await registerUser('rl9a');
+      const b = await registerUser('rl9b');
+      await sendRequest(b, a).expect(201);
+
+      await block(a, b);
+
+      await expectRelationship(a, b, {
+        state: 'BLOCKED_BY_YOU',
+        requestId: null,
+      });
+    });
+
+    it('never reveals a block against the viewer: the response for the blocked player is byte-for-byte that of an unknown player', async () => {
+      const viewer = await registerUser('rlav');
+      const blocker = await registerUser('rlab');
+      await block(blocker, viewer);
+
+      const hiddenProfile = await profile(viewer, blocker.userId).expect(404);
+      const missingProfile = await profile(viewer, randomUUID()).expect(404);
+      expect(hiddenProfile.body).toEqual(missingProfile.body);
+      const hiddenLookup = await lookup(viewer, blocker.username).expect(404);
+      const missingLookup = await lookup(viewer, `ghost${runId}`).expect(404);
+      expect(hiddenLookup.body).toEqual(missingLookup.body);
+    });
+
+    it('a mutual block: both 404; the viewer unblocks from their own Blocked list and is still shown nothing while the other block remains', async () => {
+      const a = await registerUser('rlba');
+      const b = await registerUser('rlbb');
+      await block(a, b);
+      await block(b, a);
+
+      await profile(a, b.userId).expect(404);
+      await lookup(a, b.username).expect(404);
+      const blockedList = (
+        await api().get('/api/v1/blocks').set(auth(a)).expect(200)
+      ).body.items as { userId: string }[];
+      expect(blockedList.map((x) => x.userId)).toContain(b.userId);
+
+      await unblock(a, b).expect(204);
+
+      await profile(a, b.userId).expect(404);
+      await lookup(a, b.username).expect(404);
+      // b, who still blocks a, sees only their own block.
+      await expectRelationship(b, a, {
+        state: 'BLOCKED_BY_YOU',
+        requestId: null,
+      });
+    });
+
+    it('a suspended player is a 404 on both endpoints whatever the relationship', async () => {
+      const a = await registerUser('rlca');
+      const b = await registerUser('rlcb');
+      await sendRequest(a, b).expect(201);
+      await sendRequest(b, a).expect(201);
+      await prisma.user.update({
+        where: { id: b.userId },
+        data: { status: 'SUSPENDED' },
+      });
+
+      await profile(a, b.userId).expect(404);
+      await lookup(a, b.username).expect(404);
+
+      await prisma.user.update({
+        where: { id: b.userId },
+        data: { status: 'ACTIVE' },
+      });
+      await expectRelationship(a, b, { state: 'FRIEND', requestId: null });
+    });
+
+    it("is computed for the authenticated viewer only: one pair's state never shows up for a third player", async () => {
+      const a = await registerUser('rlda');
+      const b = await registerUser('rldb');
+      const c = await registerUser('rldc');
+      const d = await registerUser('rldd');
+      const aToC = (await sendRequest(a, c).expect(201)).body.id as string;
+      await sendRequest(b, c).expect(201);
+      await sendRequest(c, b).expect(201); // b and c are now friends
+      await block(a, b);
+
+      // c's view of a: exactly the request a sent c.
+      await expectRelationship(c, a, {
+        state: 'REQUEST_RECEIVED',
+        requestId: aToC,
+      });
+      await expectRelationship(a, c, {
+        state: 'REQUEST_SENT',
+        requestId: aToC,
+      });
+      // c's view of b: friends - nothing of a's block on b.
+      await expectRelationship(c, b, { state: 'FRIEND', requestId: null });
+      // b's view of c is the friendship, not a's pending request.
+      await expectRelationship(b, c, { state: 'FRIEND', requestId: null });
+      // d, a stranger to everyone, sees nothing of the pending a->c request
+      // (or of anything else) on either side of it.
+      await expectRelationship(d, c, { state: 'NONE', requestId: null });
+      await expectRelationship(d, a, { state: 'NONE', requestId: null });
+      for (const body of [
+        (await profile(d, c.userId).expect(200)).body,
+        (await lookup(d, c.username).expect(200)).body,
+        (await profile(d, a.userId).expect(200)).body,
+      ]) {
+        expect(JSON.stringify(body)).not.toContain(aToC);
+      }
+    });
+
+    it('only a state and a request id are returned', async () => {
+      const a = await registerUser('rlea');
+      const b = await registerUser('rleb');
+      await sendRequest(b, a).expect(201);
+
+      const { fromProfile, fromLookup } = await relationshipsOf(a, b);
+      expect(Object.keys(fromProfile).sort()).toEqual(['requestId', 'state']);
+      expect(Object.keys(fromLookup).sort()).toEqual(['requestId', 'state']);
+    });
+  });
+
   describe('GET /users/lookup is block-aware', () => {
+    it('requires authentication (401, before any lookup)', async () => {
+      await request(app.getHttpServer())
+        .get('/api/v1/users/lookup?username=someone')
+        .expect(401);
+    });
+
     it('resolves a normal player exactly as before', async () => {
       const viewer = await registerUser('lk1v');
       const other = await registerUser('lk1o');
 
       const res = await lookup(viewer, other.username).expect(200);
 
-      expect(res.body).toEqual({ id: other.userId, username: other.username });
+      expect(res.body).toEqual({
+        id: other.userId,
+        username: other.username,
+        relationship: { state: 'NONE', requestId: null },
+      });
     });
 
     it('resolves the viewer themselves', async () => {

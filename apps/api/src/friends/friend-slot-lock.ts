@@ -20,6 +20,11 @@ const FRIEND_SLOT_LOCK_NAMESPACE = 1202;
  * with the ids sorted - so two transactions sharing a player always contend on
  * that player's slot in the same order and can never wait on each other in a
  * cycle. Nothing takes a slot lock and then a pair lock.
+ *
+ * **Account rows last (Phase 14.7 - ADR-037):** the order is pair lock, then
+ * friend slots, then any `users` row lock (`FriendsService.isActiveForShare`).
+ * A transaction that writes a `users` row must never afterwards take a slot
+ * lock, the pair lock or a friend row - see `lockUserPair`.
  */
 export async function lockFriendSlots(
   tx: Prisma.TransactionClient,

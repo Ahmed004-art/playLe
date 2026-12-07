@@ -27,7 +27,7 @@ import {
   UpdateProfileDto,
 } from './dto/update-profile.dto.js';
 import { SocialThrottle } from '../common/social-throttle.js';
-import { BlocksService } from '../blocks/blocks.service.js';
+import { BlocksService, type BlockRelation } from '../blocks/blocks.service.js';
 import { isHiddenFromProfileAndLookup } from '../blocks/block-visibility.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -44,14 +44,17 @@ export class UsersController {
   ) {}
 
   @Get('lookup')
+  @SocialThrottle()
   @ApiOperation({
     summary:
-      'Resolve an exact username to a user id — used to start a direct challenge. ' +
+      'Resolve an exact username to a user id and your own relationship to ' +
+      'that player — used to start a direct challenge and by Find a player. ' +
       'Not a user directory/search feature. A player who has blocked you is ' +
       'indistinguishable from a username that does not exist.',
   })
   @ApiResponse({ status: 200, type: UserLookupResponseDto })
   @ApiResponse({ status: 404, description: 'No account with that username.' })
+  @ApiResponse({ status: 429, description: 'Social rate limit exceeded.' })
   async lookup(
     @CurrentUser() viewer: User,
     @Query('username') username: string,
@@ -62,16 +65,22 @@ export class UsersController {
     if (!user || user.status !== 'ACTIVE') {
       throw new NotFoundException('No account with that username');
     }
+    let blocks: BlockRelation | undefined;
     if (user.id !== viewer.id) {
-      const relation = await this.blocksService.relationBetween(
-        viewer.id,
-        user.id,
-      );
-      if (isHiddenFromProfileAndLookup(relation)) {
+      blocks = await this.blocksService.relationBetween(viewer.id, user.id);
+      if (isHiddenFromProfileAndLookup(blocks)) {
         throw new NotFoundException('No account with that username');
       }
     }
-    return { id: user.id, username: user.username };
+    return {
+      id: user.id,
+      username: user.username,
+      relationship: await this.profilesService.relationshipFor(
+        viewer.id,
+        user.id,
+        blocks,
+      ),
+    };
   }
 
   // Declared before any `:id` route so `me` is never read as an id.

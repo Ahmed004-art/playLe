@@ -9,7 +9,12 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { lockUserPair } from '../src/blocks/pair-lock.js';
-import { waitForBackendBlockedBy } from './pg-locks.js';
+import {
+  RACE_TEST_TIMEOUT_MS,
+  holdTransaction,
+  releaseAndSettle,
+  waitForBackendBlockedBy,
+} from './pg-locks.js';
 
 /**
  * Phase 12 PR 1 - player blocking and its enforcement in challenge creation
@@ -376,85 +381,81 @@ describe('Blocking (e2e)', () => {
      * whichever of block/accept is "first", and returns a handle to release
      * it. While held, the request under test must wait on it.
      */
-    async function holdPairLock(
+    function holdPairLock(
       a: Player,
       b: Player,
       whileHeld: (tx: PrismaService) => Promise<void> = () => Promise.resolve(),
     ) {
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let pid!: number;
-      let acquired!: () => void;
-      const ready = new Promise<void>((resolve) => {
-        acquired = resolve;
-      });
-
-      const held = prisma.$transaction(
-        async (tx) => {
-          await lockUserPair(tx, a.userId, b.userId);
-          const [row] = await tx.$queryRaw<
-            { pid: number }[]
-          >`SELECT pg_backend_pid() AS pid`;
-          pid = row.pid;
-          acquired();
-          await gate;
-          await whileHeld(tx as unknown as PrismaService);
-        },
-        { maxWait: 10_000, timeout: 20_000 },
+      return holdTransaction(
+        prisma,
+        (tx) => lockUserPair(tx, a.userId, b.userId),
+        (tx) => whileHeld(tx as unknown as PrismaService),
       );
-      await ready;
-      return { pid, release, held };
     }
 
-    it('an accept waits for the pair lock, and sees a block committed while it waited', async () => {
-      const a = await registerUser('rc1a');
-      const b = await registerUser('rc1b');
-      const created = await challenge(a, b).expect(201);
+    it(
+      'an accept waits for the pair lock, and sees a block committed while it waited',
+      async () => {
+        const a = await registerUser('rc1a');
+        const b = await registerUser('rc1b');
+        const created = await challenge(a, b).expect(201);
 
-      const lock = await holdPairLock(a, b, async (tx) => {
-        await tx.userBlock.create({
-          data: { blockerId: a.userId, blockedId: b.userId },
+        const lock = await holdPairLock(a, b, async (tx) => {
+          await tx.userBlock.create({
+            data: { blockerId: a.userId, blockedId: b.userId },
+          });
         });
-      });
-      const pending = accept(b, created.body.id).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-      expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+        const pending = accept(b, created.body.id).then((r) => r);
+        // Released even if an assertion fails, so the held transaction
+        // never outlives the test (and stalls `afterAll`).
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+        const res = await pending;
 
-      lock.release();
-      await lock.held;
-      const res = await pending;
+        expect(res.status).toBe(409);
+        const row = await prisma.challenge.findUniqueOrThrow({
+          where: { id: created.body.id },
+        });
+        expect(row.status).toBe('CANCELLED');
+        expect(await openMatchesFor(a.userId)).toBe(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
 
-      expect(res.status).toBe(409);
-      const row = await prisma.challenge.findUniqueOrThrow({
-        where: { id: created.body.id },
-      });
-      expect(row.status).toBe('CANCELLED');
-      expect(await openMatchesFor(a.userId)).toBe(0);
-    });
+    it(
+      'a block waits for the pair lock behind an in-flight accept, then cancels the pending challenge',
+      async () => {
+        const a = await registerUser('rc2a');
+        const b = await registerUser('rc2b');
+        const created = await challenge(a, b).expect(201);
 
-    it('a block waits for the pair lock behind an in-flight accept, then cancels the pending challenge', async () => {
-      const a = await registerUser('rc2a');
-      const b = await registerUser('rc2b');
-      const created = await challenge(a, b).expect(201);
+        const lock = await holdPairLock(a, b);
+        const pending = block(a, b).then((r) => r);
+        // Released even if an assertion fails, so the held transaction
+        // never outlives the test (and stalls `afterAll`).
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+        const res = await pending;
 
-      const lock = await holdPairLock(a, b);
-      const pending = block(a, b).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-
-      lock.release();
-      await lock.held;
-      const res = await pending;
-
-      expect(res.status).toBe(200);
-      const row = await prisma.challenge.findUniqueOrThrow({
-        where: { id: created.body.id },
-      });
-      expect(row.status).toBe('CANCELLED');
-    });
+        expect(res.status).toBe(200);
+        const row = await prisma.challenge.findUniqueOrThrow({
+          where: { id: created.body.id },
+        });
+        expect(row.status).toBe('CANCELLED');
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
 
     it('a concurrent accept and block always resolve consistently: a running match and an untouched ACCEPTED challenge, or no match and a CANCELLED one', async () => {
       for (let i = 0; i < 6; i += 1) {

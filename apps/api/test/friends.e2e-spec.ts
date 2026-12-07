@@ -18,7 +18,12 @@ import {
   MAX_FRIENDS,
   MAX_OUTGOING_PENDING_REQUESTS,
 } from '../src/friends/friends.constants.js';
-import { waitForBackendBlockedBy } from './pg-locks.js';
+import {
+  RACE_TEST_TIMEOUT_MS,
+  holdTransaction,
+  releaseAndSettle,
+  waitForBackendBlockedBy,
+} from './pg-locks.js';
 
 /**
  * Phase 12 PR 3 - friend requests, friendships, friend presence, realtime
@@ -231,36 +236,17 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
    * whichever of block/accept/send is "first", so the request under test must
    * wait for it. `whileHeld` runs inside that transaction before it commits.
    */
-  async function holdPairLock(
+  function holdPairLock(
     a: { userId: string },
     b: { userId: string },
     whileHeld: (tx: Prisma.TransactionClient) => Promise<void> = () =>
       Promise.resolve(),
   ) {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let pid!: number;
-    let acquired!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      acquired = resolve;
-    });
-    const held = prisma.$transaction(
-      async (tx) => {
-        await lockUserPair(tx, a.userId, b.userId);
-        const [row] = await tx.$queryRaw<
-          { pid: number }[]
-        >`SELECT pg_backend_pid() AS pid`;
-        pid = row.pid;
-        acquired();
-        await gate;
-        await whileHeld(tx);
-      },
-      { maxWait: 10_000, timeout: 20_000 },
+    return holdTransaction(
+      prisma,
+      (tx) => lockUserPair(tx, a.userId, b.userId),
+      whileHeld,
     );
-    await ready;
-    return { pid, release, held };
   }
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -531,6 +517,242 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
           ),
         ),
       ).toEqual(new Set(friends.map((f) => f.userId)));
+    });
+  });
+
+  describe('a suspended requester (Phase 14.7 - ADR-037)', () => {
+    const setStatus = (
+      p: Player,
+      status: 'ACTIVE' | 'SUSPENDED' | 'DISABLED',
+    ) => prisma.user.update({ where: { id: p.userId }, data: { status } });
+
+    it('cannot be accepted: the same 404 as an unknown request, still PENDING, no friendship, no notification', async () => {
+      const a = await registerUser('sr1a');
+      const b = await registerUser('sr1b');
+      const req = (await send(a, b).expect(201)).body.id as string;
+      await setStatus(a, 'SUSPENDED');
+
+      const hidden = await accept(b, req).expect(404);
+      const unknown = await accept(b, randomUUID()).expect(404);
+      expect(hidden.body.message).toBe(unknown.body.message);
+      expect(hidden.body.statusCode).toBe(unknown.body.statusCode);
+
+      const row = await prisma.friendRequest.findUniqueOrThrow({
+        where: { id: req },
+      });
+      expect(row.status).toBe('PENDING');
+      expect(row.pendingPairKey).toBe(pairKeyOf(a.userId, b.userId));
+      expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+      expect(
+        await prisma.inboxNotification.count({
+          where: { userId: a.userId, kind: 'FRIEND_REQUEST_ACCEPTED' },
+        }),
+      ).toBe(0);
+    });
+
+    it('a disabled requester is refused the same way', async () => {
+      const a = await registerUser('sr2a');
+      const b = await registerUser('sr2b');
+      const req = (await send(a, b).expect(201)).body.id as string;
+      await setStatus(a, 'DISABLED');
+
+      await accept(b, req).expect(404);
+      expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+    });
+
+    it('once reinstated, the same request reappears and can be accepted', async () => {
+      const a = await registerUser('sr3a');
+      const b = await registerUser('sr3b');
+      const req = (await send(a, b).expect(201)).body.id as string;
+      await setStatus(a, 'SUSPENDED');
+      await accept(b, req).expect(404);
+      expect(
+        (await listRequests(b, 'incoming').expect(200)).body.items,
+      ).toHaveLength(0);
+
+      await setStatus(a, 'ACTIVE');
+
+      const incoming = (await listRequests(b, 'incoming').expect(200)).body
+        .items as { id: string }[];
+      expect(incoming.map((r) => r.id)).toEqual([req]);
+      expect((await accept(b, req).expect(200)).body.status).toBe('ACCEPTED');
+      expect(await friendshipBetween(a.userId, b.userId)).toBe(1);
+    });
+
+    /**
+     * An admin suspension in flight: `UPDATE users SET status` in a
+     * test-owned transaction, held open until released (Phase 14.7, review
+     * L-1). It takes FOR NO KEY UPDATE on the row, so a FOR SHARE read waits.
+     */
+    function holdSuspension(p: Player) {
+      return holdTransaction(prisma, (tx) =>
+        tx.user.update({
+          where: { id: p.userId },
+          data: { status: 'SUSPENDED' },
+        }),
+      );
+    }
+
+    it(
+      'an accept racing an uncommitted suspension waits for it on the row lock, then answers 404',
+      async () => {
+        const a = await registerUser('sr5a');
+        const b = await registerUser('sr5b');
+        const req = (await send(a, b).expect(201)).body.id as string;
+        const suspension = await holdSuspension(a);
+
+        const pending = accept(b, req).then((r) => r);
+        // Released even if an assertion fails.
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/FOR SHARE/);
+        } finally {
+          await releaseAndSettle(suspension, pending);
+        }
+        await suspension.held;
+        const res = await pending;
+
+        expect(res.status).toBe(404);
+        expect(res.body.message).toBe('Friend request not found');
+        expect(
+          (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+            .status,
+        ).toBe('PENDING');
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "a crossed send racing the other player's uncommitted suspension waits, then answers 404 and accepts nothing",
+      async () => {
+        const a = await registerUser('sr6a');
+        const b = await registerUser('sr6b');
+        const req = (await send(a, b).expect(201)).body.id as string;
+        const suspension = await holdSuspension(a);
+
+        const pending = send(b, a).then((r) => r);
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/FOR SHARE/);
+        } finally {
+          await releaseAndSettle(suspension, pending);
+        }
+        await suspension.held;
+        const res = await pending;
+
+        expect(res.status).toBe(404);
+        expect(res.body.message).toBe('Player not found');
+        expect(
+          (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+            .status,
+        ).toBe('PENDING');
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "a plain send racing the target's uncommitted suspension waits on the row lock, then answers 404 and creates nothing",
+      async () => {
+        const a = await registerUser('sr8a');
+        const b = await registerUser('sr8b');
+        const suspension = await holdSuspension(b);
+
+        // The quick check outside the transaction still sees b as ACTIVE (the
+        // suspension is uncommitted); the locked re-check must wait for it.
+        const pending = send(a, b).then((r) => r);
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/FOR SHARE/);
+        } finally {
+          await releaseAndSettle(suspension, pending);
+        }
+        await suspension.held;
+        const res = await pending;
+
+        expect(res.status).toBe(404);
+        expect(res.body.message).toBe('Player not found');
+        expect(await requestsBetween(a.userId, b.userId)).toHaveLength(0);
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+        expect(
+          await prisma.inboxNotification.count({
+            where: { userId: b.userId, kind: 'FRIEND_REQUEST_RECEIVED' },
+          }),
+        ).toBe(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'the opposite order: an accept already holding the requester row makes a suspension wait, and the friendship stands',
+      async () => {
+        const a = await registerUser('sr9a');
+        const b = await registerUser('sr9b');
+        const req = (await send(a, b).expect(201)).body.id as string;
+
+        // Park the accept after its FOR SHARE on a's row: hold the friend
+        // request row it will claim next.
+        const rowLock = await holdTransaction(
+          prisma,
+          (tx) =>
+            tx.$queryRaw`SELECT id FROM friend_requests WHERE id = ${req} FOR UPDATE`,
+        );
+
+        const accepting = accept(b, req).then((r) => r);
+        let suspending: Promise<unknown> | undefined;
+        try {
+          const [acceptBackend] = await waitForBackendBlockedBy(
+            prisma,
+            rowLock.pid,
+          );
+          expect(acceptBackend.wait_event_type).toBe('Lock');
+          expect(acceptBackend.query).toMatch(
+            /UPDATE "public"\."friend_requests"/,
+          );
+
+          // The accept now holds a's row FOR SHARE: a suspension must wait.
+          suspending = prisma.user.update({
+            where: { id: a.userId },
+            data: { status: 'SUSPENDED' },
+          });
+          void suspending.catch(() => undefined);
+          const [suspensionBackend] = await waitForBackendBlockedBy(
+            prisma,
+            acceptBackend.pid,
+          );
+          expect(suspensionBackend.wait_event_type).toBe('Lock');
+          expect(suspensionBackend.query).toMatch(/UPDATE "public"\."users"/);
+        } finally {
+          await releaseAndSettle(rowLock, accepting, suspending);
+        }
+        await rowLock.held;
+
+        expect((await accepting).status).toBe(200);
+        await suspending;
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(1);
+        expect(
+          (await prisma.user.findUniqueOrThrow({ where: { id: a.userId } }))
+            .status,
+        ).toBe('SUSPENDED');
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it('the addressee can still decline it', async () => {
+      const a = await registerUser('sr4a');
+      const b = await registerUser('sr4b');
+      const req = (await send(a, b).expect(201)).body.id as string;
+      await setStatus(a, 'SUSPENDED');
+
+      await decline(b, req).expect(200);
+      expect(
+        (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+          .status,
+      ).toBe('DECLINED');
     });
   });
 
@@ -977,83 +1199,119 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
   });
 
   describe('races between block and friend operations (pair lock)', () => {
-    it('a send waits for the pair lock and sees a block committed while it waited', async () => {
-      const a = await registerUser('rc1a');
-      const b = await registerUser('rc1b');
-      const lock = await holdPairLock(a, b, async (tx) => {
-        await tx.userBlock.create({
-          data: { blockerId: b.userId, blockedId: a.userId },
+    it(
+      'a send waits for the pair lock and sees a block committed while it waited',
+      async () => {
+        const a = await registerUser('rc1a');
+        const b = await registerUser('rc1b');
+        const lock = await holdPairLock(a, b, async (tx) => {
+          await tx.userBlock.create({
+            data: { blockerId: b.userId, blockedId: a.userId },
+          });
         });
-      });
 
-      const pending = send(a, b).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-      expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
-      lock.release();
-      await lock.held;
-      const res = await pending;
+        const pending = send(a, b).then((r) => r);
+        // Released even if an assertion fails, so the held transaction
+        // never outlives the test (and stalls `afterAll`).
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+        const res = await pending;
 
-      expect(res.status).toBe(404);
-      expect(await requestsBetween(a.userId, b.userId)).toHaveLength(0);
-    });
+        expect(res.status).toBe(404);
+        expect(await requestsBetween(a.userId, b.userId)).toHaveLength(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
 
-    it('an accept waits for the pair lock and sees a block committed while it waited: cancelled, no friendship', async () => {
-      const a = await registerUser('rc2a');
-      const b = await registerUser('rc2b');
-      const req = (await send(a, b).expect(201)).body.id as string;
-      const lock = await holdPairLock(a, b, async (tx) => {
-        await tx.userBlock.create({
-          data: { blockerId: a.userId, blockedId: b.userId },
+    it(
+      'an accept waits for the pair lock and sees a block committed while it waited: cancelled, no friendship',
+      async () => {
+        const a = await registerUser('rc2a');
+        const b = await registerUser('rc2b');
+        const req = (await send(a, b).expect(201)).body.id as string;
+        const lock = await holdPairLock(a, b, async (tx) => {
+          await tx.userBlock.create({
+            data: { blockerId: a.userId, blockedId: b.userId },
+          });
         });
-      });
 
-      const pending = accept(b, req).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-      lock.release();
-      await lock.held;
-      const res = await pending;
+        const pending = accept(b, req).then((r) => r);
+        // Released even if an assertion fails, so the held transaction
+        // never outlives the test (and stalls `afterAll`).
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+        const res = await pending;
 
-      expect(res.status).toBe(409);
-      expect(
-        (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
-          .status,
-      ).toBe('CANCELLED');
-      expect(await friendshipsOf(a.userId)).toBe(0);
-    });
+        expect(res.status).toBe(409);
+        expect(
+          (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+            .status,
+        ).toBe('CANCELLED');
+        expect(await friendshipsOf(a.userId)).toBe(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
 
-    it('a block waits behind an in-flight friend operation, then removes the friendship', async () => {
-      const a = await registerUser('rc3a');
-      const b = await registerUser('rc3b');
-      await makeFriends(a, b);
-      const lock = await holdPairLock(a, b);
+    it(
+      'a block waits behind an in-flight friend operation, then removes the friendship',
+      async () => {
+        const a = await registerUser('rc3a');
+        const b = await registerUser('rc3b');
+        await makeFriends(a, b);
+        const lock = await holdPairLock(a, b);
 
-      const pending = block(a, b).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-      lock.release();
-      await lock.held;
-      const res = await pending;
+        const pending = block(a, b).then((r) => r);
+        // Released even if an assertion fails, so the held transaction
+        // never outlives the test (and stalls `afterAll`).
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+        const res = await pending;
 
-      expect(res.status).toBe(200);
-      expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
-    });
+        expect(res.status).toBe(200);
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
 
-    it('a remove-friend waits for the pair lock too', async () => {
-      const a = await registerUser('rc4a');
-      const b = await registerUser('rc4b');
-      await makeFriends(a, b);
-      const lock = await holdPairLock(a, b);
+    it(
+      'a remove-friend waits for the pair lock too',
+      async () => {
+        const a = await registerUser('rc4a');
+        const b = await registerUser('rc4b');
+        await makeFriends(a, b);
+        const lock = await holdPairLock(a, b);
 
-      const pending = removeFriend(a, b).then((r) => r);
-      const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
-      expect(blocked[0].wait_event_type).toBe('Lock');
-      lock.release();
-      await lock.held;
+        const pending = removeFriend(a, b).then((r) => r);
+        // Released even if an assertion fails, so the held transaction
+        // never outlives the test (and stalls `afterAll`).
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
 
-      expect((await pending).status).toBe(204);
-    });
+        expect((await pending).status).toBe(204);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
 
     it('a concurrent accept and block always end with no friendship and no open request', async () => {
       for (let i = 0; i < 6; i += 1) {

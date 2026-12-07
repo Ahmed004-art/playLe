@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PlayerRelationshipDto } from './player-relationship.dto.js';
 
 /**
  * Everything a player's public profile may contain. Deliberately an explicit
@@ -29,4 +30,10 @@ export class PlayerProfileResponseDto {
   @ApiProperty() wins!: number;
   @ApiProperty() losses!: number;
   @ApiProperty() draws!: number;
+
+  @ApiProperty({
+    type: PlayerRelationshipDto,
+    description: "The viewer's own relationship to this player (ADR-037).",
+  })
+  relationship!: PlayerRelationshipDto;
 }

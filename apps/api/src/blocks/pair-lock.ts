@@ -45,6 +45,15 @@ export function pairKeyOf(userIdA: string, userIdB: string): string {
  * before `lockFriendSlots`, and before `createMatchGuarded`'s per-user locks.
  * Every transaction in this codebase that takes it follows that order, which
  * is what rules out a deadlock between them.
+ *
+ * **Account rows come after (Phase 14.7 - ADR-037):** a friend transaction
+ * that holds a player's `users` row (`SELECT ... FOR SHARE` in
+ * `FriendsService.isActiveForShare`) takes it only *after* this lock and the
+ * friend slots. The converse must hold too: a transaction that writes a
+ * `users` row (suspend/reinstate, login, profile, password, verification)
+ * must never then take this lock, a friend slot, or a friend-request,
+ * friendship or inbox row. Breaking either half would allow a deadlock
+ * between a friend operation and an account update.
  */
 export async function lockUserPair(
   tx: Prisma.TransactionClient,

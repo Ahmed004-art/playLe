@@ -3,6 +3,7 @@ import {
   Controller,
   Post,
   Req,
+  type ExecutionContext,
   type INestApplication,
   type Type,
 } from '@nestjs/common';
@@ -20,6 +21,13 @@ import { ChallengesController } from '../challenges/challenges.controller.js';
 import { DepositsController } from '../deposits/deposits.controller.js';
 import { WebhooksController } from '../deposits/webhooks.controller.js';
 import { MatchesController } from '../matches/matches.controller.js';
+import { UsersController } from '../users/users.controller.js';
+import { FriendsController } from '../friends/friends.controller.js';
+import { UsersService } from '../users/users.service.js';
+import { ProfilesService } from '../users/profiles.service.js';
+import { BlocksService } from '../blocks/blocks.service.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { socialThrottleSkipIf } from './social-throttle.js';
 import { MatchmakingController } from '../matchmaking/matchmaking.controller.js';
 import { MfaController } from '../mfa/mfa.controller.js';
 import { WithdrawalsController } from '../withdrawals/withdrawals.controller.js';
@@ -46,6 +54,49 @@ function limitedBy(
     Reflect.hasMetadata(`THROTTLER:LIMIT${name}`, controller)
   );
 }
+
+/**
+ * Whether the opt-in `social` throttler (ADR-026) applies to a route: it is
+ * skipped unless the handler or its controller carries `@SocialThrottle()`.
+ */
+function sociallyThrottled(
+  controller: Type<unknown>,
+  handler: string,
+): boolean {
+  const fn = (controller.prototype as Record<string, unknown>)[handler];
+  if (typeof fn !== 'function') {
+    throw new Error(`${controller.name}.${handler} does not exist`);
+  }
+  return !socialThrottleSkipIf({
+    getHandler: () => fn,
+    getClass: () => controller,
+  } as never);
+}
+
+describe('social throttler policy per route', () => {
+  it.each([
+    // Exact username lookup (Phase 14.7 - ADR-037): one lookup per guess.
+    [UsersController, 'lookup'],
+    [UsersController, 'updateOwnProfile'],
+    [FriendsController, 'send'],
+  ] as Array<[Type<unknown>, string]>)(
+    '%o.%s is limited by the social throttler',
+    (controller, handler) => {
+      expect(sociallyThrottled(controller, handler)).toBe(true);
+    },
+  );
+
+  it.each([
+    [UsersController, 'profile'],
+    [UsersController, 'summaries'],
+    [FriendsController, 'list'],
+  ] as Array<[Type<unknown>, string]>)(
+    '%o.%s is not subject to the social throttler',
+    (controller, handler) => {
+      expect(sociallyThrottled(controller, handler)).toBe(false);
+    },
+  );
+});
 
 describe('named throttler policy per route', () => {
   const sensitive: Array<[Type<unknown>, string, string]> = [
@@ -233,6 +284,82 @@ describe('adminFinance limit', () => {
     // An undecorated route is not subject to adminFinance at all.
     for (let i = 0; i < 5; i++) {
       await request(server).post('/finance/read').expect(201);
+    }
+  });
+});
+
+// The real UsersController behind the real `social` opt-in mechanism, with a
+// tiny limit, fake services and a stand-in for the JWT guard (Phase 14.7 -
+// ADR-037): exact username lookup is rate-limited, the profile is not.
+describe('social limit on exact username lookup', () => {
+  let app: INestApplication;
+  const found = { id: 'target', username: 'tee', status: 'ACTIVE' };
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ThrottlerModule.forRoot({
+          throttlers: [
+            { name: 'default', ttl: 60_000, limit: 100 },
+            {
+              name: 'social',
+              ttl: 60_000,
+              limit: 2,
+              skipIf: socialThrottleSkipIf,
+            },
+          ],
+        }),
+      ],
+      controllers: [UsersController],
+      providers: [
+        { provide: APP_GUARD, useClass: ThrottlerGuard },
+        {
+          provide: UsersService,
+          useValue: { findByUsername: () => Promise.resolve(found) },
+        },
+        {
+          provide: ProfilesService,
+          useValue: {
+            getProfile: () => Promise.resolve({ id: 'target' }),
+            relationshipFor: () =>
+              Promise.resolve({ state: 'NONE', requestId: null }),
+          },
+        },
+        {
+          provide: BlocksService,
+          useValue: {
+            relationBetween: () =>
+              Promise.resolve({ blockedByViewer: false, blockedViewer: false }),
+          },
+        },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (context: ExecutionContext) => {
+          context.switchToHttp().getRequest().user = { id: 'viewer' };
+          return true;
+        },
+      })
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  }, 60_000);
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('answers 429 once the social budget is spent, and leaves the profile alone', async () => {
+    const server = app.getHttpServer();
+    await request(server).get('/users/lookup?username=tee').expect(200);
+    await request(server).get('/users/lookup?username=other').expect(200);
+    await request(server).get('/users/lookup?username=tee').expect(429);
+    // The profile route is not subject to the social throttler.
+    for (let i = 0; i < 4; i++) {
+      await request(server)
+        .get('/users/00000000-0000-4000-8000-000000000001/profile')
+        .expect(200);
     }
   });
 });
