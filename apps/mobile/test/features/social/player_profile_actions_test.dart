@@ -353,6 +353,107 @@ void main() {
     });
   });
 
+  group('review M1 and L3', () {
+    testWidgets(
+      'a limit refusal (409) shows the server reason and keeps the actions',
+      (tester) async {
+        final opened = await _open(
+          tester,
+          seed: (s) => s.incoming.add(buildRequest(id: 'in-1')),
+        );
+        opened.social.errors['accept'] = const NetworkException(
+          'Your friend list is full (limit 200)',
+          statusCode: 409,
+        );
+
+        await _tap(tester, find.byKey(_keys['accept']!));
+
+        expect(
+          find.text('Your friend list is full (limit 200)'),
+          findsOneWidget,
+        );
+        expect(find.text(profileChangedMessage), findsNothing);
+        _expectOnly({'accept', 'decline', 'block'});
+      },
+    );
+
+    testWidgets('a pending-request limit on Add friend shows the reason', (
+      tester,
+    ) async {
+      final opened = await _open(tester);
+      opened.social.errors['send'] = const NetworkException(
+        'You have too many pending friend requests (limit 50)',
+        statusCode: 409,
+      );
+
+      await _tap(tester, find.byKey(_keys['add']!));
+
+      expect(
+        find.text('You have too many pending friend requests (limit 50)'),
+        findsOneWidget,
+      );
+      _expectOnly({'add', 'block'});
+    });
+
+    testWidgets('a challenge refused with a 409 shows the server reason', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        seed: (s) => s.friends.add(buildFriend()),
+      );
+      opened.harness.challengeError = const NetworkException(
+        'A challenge to this player is already pending',
+        statusCode: 409,
+      );
+
+      await _tap(tester, find.byKey(_keys['challenge']!));
+      await _tap(tester, find.text(testGame.displayName));
+
+      expect(
+        find.text('A challenge to this player is already pending'),
+        findsOneWidget,
+      );
+      expect(find.text('Open lobby'), findsNothing);
+      expect(find.text(profileChangedMessage), findsNothing);
+    });
+
+    testWidgets(
+      'closing the profile while an action runs updates nothing afterwards',
+      (tester) async {
+        final harness = FriendsHarness();
+        harness.social.directory[_ada.id] = _ada;
+        useTallScreen(tester);
+        final auth = await signedIn();
+        final router = buildSocialRouter(
+          auth: auth.controller,
+          social: harness.social,
+          friends: harness,
+        );
+        await tester.pumpWidget(socialApp(router));
+        await tester.pumpAndSettle();
+        unawaited(router.push('/players/$opponentId'));
+        await tester.pumpAndSettle();
+        final gate = Completer<void>();
+        harness.social.gates['send'] = gate;
+
+        await tester.tap(find.byKey(_keys['add']!));
+        await tester.pump();
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('profile-actions')), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        // The request went through, but the closed screen said nothing.
+        expect(harness.social.callsTo('send'), 1);
+        expect(find.text('Friend request sent to Ada Lovelace.'), findsNothing);
+      },
+    );
+  });
+
   testWidgets('on a 320 px screen the friend actions fit without overflow', (
     tester,
   ) async {

@@ -145,6 +145,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
     await _handle(hub.challengeFriend(friend, game), challengedGame: game);
   }
 
+  /// Opens a player's profile on top of this screen. Phase 14.7: the
+  /// profile can add, accept, cancel, remove, block or unblock - and the
+  /// server sends no realtime event for most of those - so when the profile
+  /// closes every list is re-fetched, and nothing it changed stays stale here.
+  Future<void> _openProfile(FriendsHubController hub, String userId) async {
+    await context.push('/players/$userId');
+    if (mounted) {
+      await hub.refreshAll();
+    }
+  }
+
   Future<void> _openFindPlayer(FriendsHubController hub) {
     return showModalBottomSheet<void>(
       context: context,
@@ -159,7 +170,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           onSignIn: _signInAgain,
           onOpenProfile: (userId) {
             Navigator.of(sheetContext).pop();
-            context.push('/players/$userId');
+            _openProfile(hub, userId);
           },
         ),
       ),
@@ -236,7 +247,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         itemBuilder: (friend) => _FriendTile(
           friend: friend,
           busy: hub.isPlayerBusy(friend.userId),
-          onOpenProfile: () => context.push('/players/${friend.userId}'),
+          onOpenProfile: () => _openProfile(hub, friend.userId),
           onChallenge: () => _challenge(hub, friend),
           onRemove: () => _removeFriend(hub, friend),
           onBlock: () => _blockPlayer(hub, friend.userId, friend.displayLabel),
@@ -257,7 +268,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           itemBuilder: (request) => _IncomingRequestTile(
             request: request,
             busy: hub.isRequestBusy(request.id),
-            onOpenProfile: () => context.push('/players/${request.player.id}'),
+            onOpenProfile: () => _openProfile(hub, request.player.id),
             onAccept: () => _handle(hub.acceptRequest(request)),
             onDecline: () => _handle(hub.declineRequest(request)),
           ),
@@ -271,7 +282,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           itemBuilder: (request) => _SentRequestTile(
             request: request,
             busy: hub.isRequestBusy(request.id),
-            onOpenProfile: () => context.push('/players/${request.player.id}'),
+            onOpenProfile: () => _openProfile(hub, request.player.id),
             onCancel: () => _handle(hub.cancelRequest(request)),
           ),
         ),
@@ -298,7 +309,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           itemBuilder: (player) => _BlockedTile(
             player: player,
             busy: hub.isPlayerBusy(player.userId),
-            onOpenProfile: () => context.push('/players/${player.userId}'),
+            onOpenProfile: () => _openProfile(hub, player.userId),
             onUnblock: () => _handle(hub.unblockPlayer(player)),
           ),
         ),

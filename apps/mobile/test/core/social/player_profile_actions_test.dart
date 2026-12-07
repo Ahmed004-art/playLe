@@ -297,6 +297,139 @@ void main() {
     );
   });
 
+  group('a 409 that is a refusal, not stale state (review M1)', () {
+    test(
+      'friend-list limit on Accept: the server reason, not "This changed"',
+      () async {
+        final s = await _loaded(
+          seed: (social) => social.incoming.add(buildRequest(id: 'in-1')),
+        );
+        s.social.errors['accept'] = const NetworkException(
+          'Your friend list is full (limit 200)',
+          statusCode: 409,
+        );
+
+        final f = _failure(await s.controller.acceptFriendRequest());
+
+        expect(f.message, 'Your friend list is full (limit 200)');
+        expect(f.message, isNot(profileChangedMessage));
+        // Still refreshed, and still the same request to answer.
+        expect(s.social.profileCalls, 2);
+        expect(
+          s.relationship,
+          const PlayerRelationship(
+            PlayerRelationshipState.requestReceived,
+            requestId: 'in-1',
+          ),
+        );
+      },
+    );
+
+    test("the other player's full list on Accept: the server reason", () async {
+      final s = await _loaded(
+        seed: (social) => social.incoming.add(buildRequest(id: 'in-1')),
+      );
+      s.social.errors['accept'] = const NetworkException(
+        'This friend request cannot be accepted',
+        statusCode: 409,
+      );
+
+      final f = _failure(await s.controller.acceptFriendRequest());
+
+      expect(f.message, 'This friend request cannot be accepted');
+    });
+
+    test('pending-request limit on Add friend: the server reason', () async {
+      final s = await _loaded();
+      s.social.errors['send'] = const NetworkException(
+        'You have too many pending friend requests (limit 50)',
+        statusCode: 409,
+      );
+
+      final f = _failure(await s.controller.sendFriendRequest());
+
+      expect(f.message, 'You have too many pending friend requests (limit 50)');
+      expect(s.relationship, _none);
+    });
+
+    test(
+      'a 409 whose refresh shows a different relationship is stale',
+      () async {
+        final s = await _loaded();
+        // The other player sent a request meanwhile; the server refuses ours
+        // with a 409 and the refreshed profile shows their request.
+        s.social.incoming.add(buildRequest(id: 'in-2'));
+        s.social.errors['send'] = const NetworkException(
+          'Conflict',
+          statusCode: 409,
+        );
+
+        final f = _failure(await s.controller.sendFriendRequest());
+
+        expect(f.message, profileChangedMessage);
+        expect(s.relationship.state, PlayerRelationshipState.requestReceived);
+      },
+    );
+
+    test('a 404 is still always stale', () async {
+      final s = await _loaded(
+        seed: (social) => social.friends.add(buildFriend()),
+      );
+      s.social.errors['remove'] = const NetworkException(
+        'Friend not found',
+        statusCode: 404,
+      );
+
+      final f = _failure(await s.controller.removeFriend());
+
+      expect(f.message, profileChangedMessage);
+    });
+  });
+
+  group('review L3', () {
+    test('a challenge refused with a 409 shows the server reason', () async {
+      final s = await _loaded(
+        seed: (social) => social.friends.add(buildFriend()),
+      );
+      s.harness.challengeError = const NetworkException(
+        'A challenge to this player is already pending',
+        statusCode: 409,
+      );
+
+      final f = _failure(await s.controller.challenge(testGame));
+
+      expect(f.message, 'A challenge to this player is already pending');
+      expect(f.message, isNot(profileChangedMessage));
+      expect(f.sessionExpired, isFalse);
+    });
+
+    test(
+      'disposing while an action is in flight notifies nothing afterwards',
+      () async {
+        final harness = FriendsHarness();
+        harness.social.directory[_ada.id] = _ada;
+        final controller = PlayerProfileController(
+          harness.social,
+          userId: opponentId,
+        );
+        await controller.load();
+        var notifications = 0;
+        controller.addListener(() => notifications++);
+        final gate = Completer<void>();
+        harness.social.gates['send'] = gate;
+
+        final pending = controller.sendFriendRequest();
+        final before = notifications; // the "acting" notification
+        controller.dispose();
+        gate.complete();
+        final result = await pending; // must not throw
+
+        expect(result, isA<SocialActionSuccess>());
+        expect(notifications, before);
+      },
+    );
+  });
+
   group('serialised and fail-closed', () {
     test('a second action while one is in flight does nothing', () async {
       final s = await _loaded();

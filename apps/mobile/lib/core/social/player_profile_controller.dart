@@ -10,9 +10,11 @@ import 'social_errors.dart';
 import 'social_models.dart';
 import 'social_repository.dart';
 
-/// Shown when an action failed because the relationship had already changed
-/// (the server answered 404 or 409): the profile is re-fetched, so what the
-/// player now sees is the server's current state.
+/// Shown when an action failed because the relationship had already changed:
+/// the profile is re-fetched, so what the player now sees is the server's
+/// current state. Used for a 404, and for a 409 only when the refreshed
+/// profile shows a different relationship (otherwise the 409 is a real
+/// refusal - a friend or pending-request limit - and its reason is shown).
 const String profileChangedMessage = 'This changed - refreshed.';
 
 /// Owns one player's profile for one screen. Created per profile screen (it is
@@ -35,8 +37,11 @@ const String profileChangedMessage = 'This changed - refreshed.';
 /// - **The server stays the authority:** after every action, whether it
 ///   succeeded or failed, the profile is re-fetched, so the screen shows the
 ///   relationship the server now reports rather than a local guess.
-/// - **Stale state:** a 404 or 409 means the relationship had already
-///   changed; the answer is [profileChangedMessage] and the refreshed profile.
+/// - **Stale state:** a 404 means the relationship had already changed; the
+///   answer is [profileChangedMessage] and the refreshed profile. A 409 is
+///   stale only if the refreshed relationship differs from the one acted on;
+///   if it is unchanged the 409 was a refusal (a friend-list or pending-request
+///   limit, for example) and the server's own reason is shown instead.
 /// - **Fails closed:** an action that does not fit the current relationship
 ///   (including an unknown one) is not sent.
 class PlayerProfileController extends ChangeNotifier {
@@ -213,30 +218,63 @@ class PlayerProfileController extends ChangeNotifier {
     final profile = current.profile;
     _acting = true;
     _notify();
+    String? message;
+    Object? error;
     try {
-      final message = await action(profile, profile.relationship.requestId);
-      return SocialActionSuccess(message);
+      message = await action(profile, profile.relationship.requestId);
     } catch (e) {
       AppLogger.instance.warning('Profile action failed: $e');
-      final kind = classifyFailure(e);
-      if (kind == SocialFailureKind.unauthorized) {
-        return const SocialActionFailure(
-          socialSessionExpiredMessage,
-          sessionExpired: true,
-        );
-      }
-      if (failureMessage != null) {
-        return SocialActionFailure(failureMessage(e));
-      }
-      if (kind == SocialFailureKind.notFound || _isConflict(e)) {
-        return const SocialActionFailure(profileChangedMessage);
-      }
-      return SocialActionFailure(friendlyFailureMessage(e));
-    } finally {
+      error = e;
+    }
+    try {
+      // Whatever happened, show what the server now reports.
       await refresh();
+    } finally {
       _acting = false;
       _notify();
     }
+    if (error == null) {
+      return SocialActionSuccess(message!);
+    }
+    return _failure(error, profile.relationship, failureMessage);
+  }
+
+  /// What to tell the player about a failed action, decided after the
+  /// profile has been re-fetched.
+  SocialActionFailure _failure(
+    Object error,
+    PlayerRelationship actedOn,
+    String Function(Object error)? failureMessage,
+  ) {
+    final kind = classifyFailure(error);
+    if (kind == SocialFailureKind.unauthorized) {
+      return const SocialActionFailure(
+        socialSessionExpiredMessage,
+        sessionExpired: true,
+      );
+    }
+    if (failureMessage != null) {
+      return SocialActionFailure(failureMessage(error));
+    }
+    if (kind == SocialFailureKind.notFound) {
+      return const SocialActionFailure(profileChangedMessage);
+    }
+    if (_isConflict(error) && _relationshipChangedFrom(actedOn)) {
+      return const SocialActionFailure(profileChangedMessage);
+    }
+    // A refusal (e.g. "Your friend list is full (limit 200)") or any other
+    // failure: the server's own reason, or a friendly one.
+    return SocialActionFailure(friendlyFailureMessage(error));
+  }
+
+  /// Whether the re-fetched profile shows a relationship other than
+  /// [actedOn], or the player can no longer be seen at all.
+  bool _relationshipChangedFrom(PlayerRelationship actedOn) {
+    final now = _state;
+    if (now is PlayerProfileLoaded) {
+      return now.profile.relationship != actedOn;
+    }
+    return now is PlayerProfileNotFound;
   }
 
   @override

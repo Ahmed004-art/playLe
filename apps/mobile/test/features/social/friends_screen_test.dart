@@ -953,6 +953,67 @@ void main() {
     });
   });
 
+  group('returning from a profile (review L1)', () {
+    testWidgets(
+      'a friend removed on their profile is gone when you come back',
+      (tester) async {
+        final opened = await _open(
+          tester,
+          seed: (h) => h.social.friends.add(buildFriend()),
+        );
+        final friendLoads = opened.social.callsTo('friends');
+
+        await _tap(tester, find.text('Ada Lovelace'));
+        expect(find.text('Player profile'), findsOneWidget);
+        await _tap(tester, find.byKey(const Key('profile-remove-friend')));
+        await _tap(tester, find.widgetWithText(FilledButton, 'Remove'));
+        opened.router.pop();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Player profile'), findsNothing);
+        expect(opened.social.callsTo('friends'), greaterThan(friendLoads));
+        expect(find.text('Ada Lovelace'), findsNothing);
+      },
+    );
+
+    testWidgets('a player unblocked on their profile leaves the Blocked tab', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        location: '/friends?tab=blocked',
+        seed: (h) => h.social.blocks.add(buildBlocked()),
+      );
+
+      await _tap(tester, find.text('Ada Lovelace'));
+      await _tap(tester, find.byKey(const Key('profile-unblock')));
+      opened.router.pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unblock'), findsNothing);
+      expect(find.text("You haven't blocked anyone."), findsOneWidget);
+    });
+
+    testWidgets('a request cancelled on the profile leaves the Requests tab', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        location: '/friends?tab=requests',
+        seed: (h) => h.social.outgoing.add(
+          buildRequest(id: 'out-1', direction: FriendRequestDirection.outgoing),
+        ),
+      );
+
+      await _tap(tester, find.text('Ada Lovelace'));
+      await _tap(tester, find.byKey(const Key('profile-cancel-request')));
+      opened.router.pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('You have no pending sent requests.'), findsOneWidget);
+    });
+  });
+
   group('opening tab (Phase 14.7)', () {
     int selectedTab(WidgetTester tester) =>
         DefaultTabController.of(tester.element(find.byType(TabBarView))).index;
