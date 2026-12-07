@@ -16,8 +16,10 @@ phase/owner responsible for resolving it.
 ## Payments / Monime (from Phase 6)
 
 ### 1. Webhook signature verification — implemented; Monime side unconfirmed
-**Status**: Implemented on `feat/monime-webhook-signature` (ADR-019, "Webhook
-signatures are verified"), from Monime's now-published scheme
+**Status**: Implemented and merged - PR #26 (`feat/monime-webhook-signature`),
+merge commit `71ff1da`; CI on that merge commit (run 46062824765) passed
+Backend, Admin and Mobile (ADR-019, "Webhook signatures are verified"). Built
+from Monime's now-published scheme
 (docs.monime.io "Webhooks > HMAC verification") and Monime's own
 `monimesl/MonimeGateway_odoo`. Unit known-answer vector and signed-delivery
 e2e tests pass. **Still open**: no real Monime Test delivery has been verified
@@ -582,8 +584,9 @@ scheduling and does not explain run 39258189645.
 and the swallowed-`settle()`-failure explanation is weakened (no `Settlement
 failed for` line, which every settlement-failure log site would have produced),
 but no log line ties any event to that match.
-**Stranded-stake audit — now possible (branch `fix/item-26-stranded-holds`,
-not merged, not CI-verified until recorded here)**: a hold stranded by the
+**Stranded-stake audit — now possible (merged: PR #14,
+`fix/item-26-stranded-holds`, merge commit `3689a0f`; CI on that merge commit,
+run 40264069369, passed Backend, Admin and Mobile)**: a hold stranded by the
 pre-PR #6 late-confirm defect was invisible to every reconciliation check (the
 stake is terminal, so not `ORPHANED_HOLD`; a settlement exists, so not
 `MISSING_SETTLEMENT`; the wallet still matches its ledger). The settlement
@@ -606,10 +609,10 @@ real-money launch, run the admin reconciliation (`GET
 `STRANDED_HOLD` it reports.
 
 ### 27. Completion webhook amount/currency validation — implemented; the Monime paid-amount field is unverified
-**Status**: The gap is closed in code, on branch
-`test/webhook-amount-currency-validation` (CI evidence for it is recorded
-below only once that CI has run — until then treat this as **not merged and not
-CI-verified**). **The gap**: `DepositsService.completeFromProviderEvent`
+**Status**: The gap is closed in code and merged - PR #12
+(`test/webhook-amount-currency-validation`), merge commit `df3ad3e`; CI on that
+merge commit (run 39537847094) passed Backend, Admin and Mobile. The Monime
+paid-amount field itself is still unverified (below). **The gap**: `DepositsService.completeFromProviderEvent`
 credits the deposit's own *stored* amount and never read an amount or currency
 from the event, so a verified `deposit.completed` event for a different amount
 or currency (a partial or over-payment, a different currency) would still have
@@ -642,8 +645,8 @@ reconcile it with the provider.
 reconciliation unit spec, and database-backed e2e cases in
 `test/wallet.e2e-spec.ts` and `test/payments-phase6.e2e-spec.ts`. The e2e
 cases need Postgres and were **not run locally** (no database on the
-development machine, by design) — they are verified only by the CI run
-recorded for the branch.
+development machine, by design) — they are verified by CI (run 39537847094 on
+the PR #12 merge commit).
 **OPEN — the Monime paid-amount path is provisional and unverified**:
 `MonimeProvider` completes a deposit only when `data.progress.totalPaymentSum`
 (`{ currency, value }`, integer minor units) is present and well-formed;
@@ -658,8 +661,9 @@ verify (a) the actual paid-amount field and name, (b) whether the paid amount
 can differ from the configured one, (c) the currency fields, (d) whether our
 own reference or only the payment-code id is echoed. The provisional parser
 tests in `monime.provider.spec.ts` must be re-checked against that payload.
-**`caph` compatibility pass (branch `fix/monime-test-webhook-compat`, same
-caveats — not merged, not CI-verified until recorded here)**: requests now pin
+**`caph` compatibility pass (merged: PR #13, `fix/monime-test-webhook-compat`,
+merge commit `634adf9`; CI on that merge commit, run 40262242946, passed
+Backend, Admin and Mobile)**: requests now pin
 `Monime-Version` (default `caph.2025-08-23`, validated against the documented
 values; the Space's webhook must use `apiRelease: "caph"` to match) and send
 `mode: "one_time"`; the paid amount is read from every documented location
@@ -708,9 +712,10 @@ See the current phase's own report for what that phase specifically
 did; this file is the accumulated cross-phase picture.
 
 ### 28. Provider events that stay `RECEIVED` — recovered on redelivery (Phase 13 PR 2), now reported (PR 3)
-**Status**: closed in code on `feat/phase-13-reconciliation-monitoring`; the
-database-backed e2e cases are **not CI-verified until that branch's CI run is
-recorded here**. **The gap**: a webhook's `ProviderEvent` is stored `RECEIVED`
+**Status**: Closed in code and merged - PR #22
+(`feat/phase-13-reconciliation-monitoring`), merge commit `cea99f9`; CI on that
+merge commit (run 40571951006), including the database-backed e2e cases, passed
+Backend, Admin and Mobile. **The gap**: a webhook's `ProviderEvent` is stored `RECEIVED`
 before any money moves. PR 2 made a redelivery of an unfinished event with the
 same type and payload process it again, but an event whose provider never
 retries — or retries with different content, which is never processed — stayed
@@ -738,9 +743,10 @@ nothing automatically re-drives or fails a stale event — that needs the
 provider's redelivery or an operator.
 
 ### 29. A payout HTTP error of any status was treated as a definite failure
-**Status**: Fixed in code on `fix/item-29-ambiguous-payout` (ADR-019, "Only an
-established failure releases a payout hold"); not merged and not CI-verified
-until recorded here. **The defect**: `MonimeProvider.initiatePayout` mapped
+**Status**: Fixed and merged - PR #24 (`fix/item-29-ambiguous-payout`), merge
+commit `5976f67`; CI on that merge commit (run 46053307279) passed Backend,
+Admin and Mobile (ADR-019, "Only an established failure releases a payout
+hold"). **The defect**: `MonimeProvider.initiatePayout` mapped
 every non-2xx answer to `FAILED`, which released the hold although a payout
 might have been created. Fixing it also closed: success responses naming no
 payout being trusted; an admin releasing a hold while a request was in flight,
@@ -763,12 +769,18 @@ failures. Review `PAYOUT_SUBMIT` rows with status `FAILED` whose
 `failureReason` starts "Monime rejected the payout": any on an `APPROVED` or
 `PROCESSING` withdrawal, and any on a `FAILED` one (that hold was already
 released and the payout may have been made). No database was checked.
-**Severity**: High before any live payout until merged. **Owner**: project
-owner (Monime questions, database check).
+**Severity**: High before any live payout while the Monime questions above
+and the database check remain open (the code fix itself is merged).
+**Owner**: project owner (Monime questions, database check).
+
+*There is no item 30.* Item 31 was added directly after item 29 (commit
+`f253227`), and no item 30 has ever existed in this file's history. The
+numbers are kept as they are so that existing references stay valid.
 
 ### 31. H1 - admin completion of an unresolved payout
-**Status**: Fixed in code on `fix/h1-safe-admin-completion` (ADR-019, "Admin
-completion needs provider evidence too"); CI evidence recorded on its PR.
+**Status**: Fixed and merged - PR #25 (`fix/h1-safe-admin-completion`), merge
+commit `e61ddbb`; CI on that merge commit (run 46057768980) passed Backend,
+Admin and Mobile (ADR-019, "Admin completion needs provider evidence too").
 **The defect**: `WithdrawalsService.complete` checked only the withdrawal's
 status, so an admin could debit the hold while a payout request was in flight
 or its outcome unknown; a later provider failure left the user debited for a
@@ -777,11 +789,13 @@ reference had been stored.
 **Still open**: a payout with no stored reference cannot be completed or
 failed in-app at all (item 29). Completion trusts a provider `completed`
 status, which, like `failed`, is unverified against a real payout.
-**Severity**: High before any live payout until merged. **Owner**: payments.
+**Severity**: High before any live payout while the open points above remain
+(the code fix itself is merged). **Owner**: payments.
 
 ### 32. Payment recovery: polling, scheduled reconciliation, alerts
-**Status**: Implemented on `feat/payment-recovery` (ADR-019, "Payment
-recovery"). **Still open**: alerts are `PAYMENT ALERT` error log lines only -
+**Status**: Implemented and merged - PR #27 (`feat/payment-recovery`), merge
+commit `62811ca`; CI on that merge commit (run 46072176985) passed Backend,
+Admin and Mobile (ADR-019, "Payment recovery"). **Still open**: alerts are `PAYMENT ALERT` error log lines only -
 nothing pages a person until a log alert or a real delivery channel is set up
 in the deployment; deposits are never credited by polling (the paid-amount
 field is unconfirmed, see item 27/MONIME_SETUP action 3); a payout with no

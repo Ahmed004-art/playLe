@@ -33,7 +33,7 @@ before implementation; this file tracks it PR by PR. Anything not listed under
 | 2 | Profiles and stats: `GET users/:id/profile`, `GET users/summaries`, block-aware `GET users/lookup`, `BlocksService.relationsBetween`, one shared visibility policy | **Merged** (PR #16, `7098c2b`) |
 | 3 | Friends: `FriendRequest`/`Friendship` (+ migration with CHECK constraints), request lifecycle and friends API, friends list with batch presence, block cascade to friendships and requests, per-player friend slots for the limits, `friend:request-received`/`friend:request-accepted` events | **Merged** (PR #17, `56d69c8`) |
 | 4 | Flutter part 1: player profile screen, match history screen, social data layer, Account entries and routes | **Merged** (PR #18, `3a3a1ff`; Backend, Admin and Mobile CI green) |
-| 5 | Flutter part 2: Friends screen (Friends / Requests / Blocked tabs), find a player, friend requests, remove friend, block / unblock, challenge a friend, realtime hints | Implemented locally on `feat/phase-12-mobile-friends`, **not pushed**. Locally: `dart format` clean, `dart analyze --fatal-infos` clean, `flutter test` **505 passed, 0 failed**. `flutter build apk --debug` NOT RUN (no Android SDK). Not run on a device or emulator. CI is not yet run on this branch. |
+| 5 | Flutter part 2: Friends screen (Friends / Requests / Blocked tabs), find a player, friend requests, remove friend, block / unblock, challenge a friend, realtime hints | **Merged** (PR #19, `644e79f`; Backend, Admin and Mobile CI green on the merge commit, run 40531192103). Not run on a device or emulator. |
 
 ## PR 1 notes
 - **Block cascade to friendships and friend requests** could not exist before

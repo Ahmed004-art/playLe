@@ -304,28 +304,60 @@ flutter test
 flutter build apk --debug
 ```
 
-## What NOT to Build Yet (Phase 11)
+## What NOT to Build Yet (current: Phase 14, milestones 14.1-14.7 complete)
 
-Everything already listed as not-yet-built through Phase 6 remains
-not-yet-built — see `docs/development/OUTSTANDING_WORK.md` for the full,
-durable register (live Monime webhook verification, business-model
-eligibility, real email/SMS delivery, any self-exclusion-lift process, a
-general admin operations system beyond the narrow per-phase slices).
-(Rolling-window spend/loss-limit enforcement was listed here until Phase
-11; it has been implemented since Phase 8 — see ADR-023 and
-`docs/development/PHASE_8_REPORT.md`.) Phase 11 builds no game at all and
-explicitly does not include: Penalty, Ice Hockey, Ludo, Stickman/G-Switch-
-style gameplay, or Find the Marble; enabling Dice or any other game for
-real money (Dice ships disabled); any new social-network system; any new
-payment provider or speculative Monime change; enabling production
-real-money gaming; a provably-fair/commit-reveal protocol; an unapproved
-major dependency upgrade (e.g. Prisma 7) taken merely to clear an audit
-finding; and any unapproved change to established financial or
-responsible-gaming rules. A future game is a new `GameModule`
-implementation (see ADR-015/ADR-022/ADR-025) — though a game with more
-than two players or hidden information needs platform work first (see
-"Notes for the next game phase" in `PHASE_11_REPORT.md`). See `README.md`
-roadmap for the full list.
+No later Phase 14 milestone is approved, so nothing new is built until the
+owner approves and specifies one. Everything below stays out of scope until
+then; `docs/development/OUTSTANDING_WORK.md` is the full, durable register of
+what remains open.
+
+- **Payments and launch:**
+  - no live Monime use: webhook verification against a real delivery,
+    business-model eligibility and the paid-amount and payout fields are
+    unconfirmed (items 1, 3, 5, 27, 29);
+  - no new payment provider and no speculative Monime change;
+  - no enabling of production real-money gaming or Monime Live;
+  - no paid infrastructure, hosting, domains or launch setup without the
+    owner (item 33);
+  - no real email or SMS delivery (item 6).
+- **Games:**
+  - no enabling of a disabled game (Dice, Penalty Shootout, Ice Hockey, Find
+    the Marble, Ludo), and no real-money use of one, without the owner's
+    decision (items 20 and 34-37);
+  - no Stickman/G-Switch-style game, and no competitions around external
+    games;
+  - no provably-fair/commit-reveal protocol.
+  - A future game is a new `GameModule` implementation (see
+    ADR-015/ADR-022/ADR-025); a game with more than two players or hidden
+    information may need platform work first (see "Notes for the next game
+    phase" in `PHASE_11_REPORT.md`).
+- **Social and communication:**
+  - no following/followers;
+  - no partial username or display-name search;
+  - no private profiles or new privacy settings;
+  - no case-insensitive username change (G3 needs separate approval);
+  - no friend-request cancellation realtime events;
+  - no push, email or SMS social notifications;
+  - quick chat stays catalog-only: no free text, voice, images, files or
+    private messages (ADR-036).
+- **Accounts and administration:**
+  - no account closure (it needs a separate policy decision);
+  - no self-exclusion lift path (item 8);
+  - no general admin operations system beyond the narrow per-phase slices.
+- **Financial and responsible-gaming rules:**
+  - no unapproved change to wallet, ledger, stake, payout, settlement or fee
+    logic, or to the established responsible-gaming rules. (Rolling-window
+    spend/loss-limit enforcement was implemented in Phase 8 - ADR-023 and
+    `docs/development/PHASE_8_REPORT.md`.)
+- **Engineering:**
+  - no unapproved major dependency upgrade (e.g. Prisma 7) taken merely to
+    clear an audit finding (item 23).
+- **Verification:**
+  - physical-device verification is the owner's checklist
+    (`docs/development/GAME_DEVICE_ACCEPTANCE.md`), not something an
+    implementation phase claims.
+
+See `README.md` roadmap for the full list.
 
 ## Stop Conditions
 

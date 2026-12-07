@@ -158,14 +158,20 @@ state. A free-play match (no stake) settles to nothing, by construction
    by players, so Dice is not "provably fair".
 3. **Checkers** — implemented (Phase 7); see
    [ADR-022](../decisions/ADR-022-checkers-game-module.md).
-4. Penalty
-5. Ice Hockey
-6. Stickman / G-Switch-style game
-7. Ludo
-8. Find the Marble
+4. **Penalty Shootout** — implemented, seeded disabled; see
+   [ADR-027](../decisions/ADR-027-penalty-shootout-game-module.md).
+5. **Ice Hockey** — implemented, seeded disabled; see
+   [ADR-028](../decisions/ADR-028-ice-hockey-game-module.md).
+6. Stickman / G-Switch-style game — not built, and not scheduled.
+7. **Ludo** — implemented (2-4 players), seeded disabled; see
+   [ADR-030](../decisions/ADR-030-ludo-and-multiplayer-elimination.md).
+8. **Find the Marble** — implemented, seeded disabled; see
+   [ADR-029](../decisions/ADR-029-find-the-marble-game-module.md).
 
-4-8 remain planned for later phases, built on the same `GameModule`
-contract Tic-Tac-Toe, Checkers and Dice already prove out.
+Every implemented game uses the same `GameModule` contract. Tic-Tac-Toe and
+Checkers are enabled; enabling any disabled game, and any real-money use, is
+the owner's decision (`docs/development/OUTSTANDING_WORK.md` items 20 and
+34-37).
 
 ## External Games (Future, Separate Concern)
 
