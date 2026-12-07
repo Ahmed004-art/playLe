@@ -102,11 +102,12 @@ the owner and delivered in two separately reviewed PRs:
   friend-request notifications opening the Requests tab.
 
 Usernames stay case-sensitive. The case-insensitive question (G3) is a
-separate investigation that needs its own approval. No Phase 14 milestone changes wallet, ledger,
-stake, payout, settlement or fee logic. Disabled games stay disabled, and
-real-money gaming and Monime Live stay off unless the owner authorizes
-them. Deferred review findings and open items are tracked in
-`docs/development/OUTSTANDING_WORK.md` (items 38-48 cover Phase 14).
+separate investigation that needs its own approval. No Phase 14 milestone
+changes wallet, ledger, stake, payout, settlement or fee logic. Disabled
+games stay disabled, and real-money gaming and Monime Live stay off unless
+the owner authorizes them. Deferred review findings and open items are
+tracked in `docs/development/OUTSTANDING_WORK.md` (items 38-48 cover
+Phase 14).
 
 Phase 13 (integration and reliability, see
 [PHASE_13_PLAN.md](docs/development/PHASE_13_PLAN.md)) and the Penalty

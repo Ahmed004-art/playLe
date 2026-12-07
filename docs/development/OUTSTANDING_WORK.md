@@ -944,7 +944,9 @@ decided deliberately later:
 
 ### 47. Quick chat: deferred review findings (Phase 14.6, PR #42)
 **Status**: Deferred, non-blocking. Recorded from the independent reviews of
-PR #42, which approved it with minor issues; none is scheduled:
+PR #42, which approved it with minor issues. One bullet, the flaky friends
+test, has since been fixed (Phase 14.7 PR A, PR #44). None of the others is
+scheduled:
 - **Rejected sends take the match row lock (L1).** Requests that end in a
   429, and retries of an already-sent message, still briefly take the match
   row `FOR SHARE`, and the wait has no lock timeout (see item 43). Do the
@@ -1041,9 +1043,13 @@ PR #44 (merge commit `b892d92`), which approved it; none is scheduled.
     request that never returned, `releaseAndSettle` would wait for it. The
     test would then fail at its 15 s timeout rather than with the helper's
     message. That is still a loud, correct failure.
-  - **Four concurrency tests correctly keep the default timeout.** They are
-    one blocks test and three friends tests. They run requests in parallel,
-    but hold no test-owned lock and never call `waitForBackendBlockedBy`, so
-    they don't need `RACE_TEST_TIMEOUT_MS`.
+  - **Four concurrency tests correctly keep the default timeout.** These
+    are the four parallel tests in the race sections: one in the blocks
+    suite's block-vs-challenge-accept race section, and three in the friends
+    suite's block-vs-friend-operation race section. They run requests in
+    parallel, but hold no test-owned lock and never call
+    `waitForBackendBlockedBy`, so they don't need `RACE_TEST_TIMEOUT_MS`.
+    Other parallel tests elsewhere in the suites also keep the default, for
+    the same reason.
 
 **Owner**: project owner.

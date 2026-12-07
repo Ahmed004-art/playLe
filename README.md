@@ -27,11 +27,12 @@ receives the remaining 90%.
 >     (PR #44, merge commit `b892d92`). Profile and exact-username lookup
 >     return the viewer's own relationship to that player; lookup is
 >     socially throttled; a suspended player's friend request cannot be
->     accepted, and friend actions re-check the other player's status under
->     a row lock. Design:
+>     accepted, and sending and accepting a request re-check the other
+>     player's status under a row lock. Design:
 >     [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
 >   - **PR B - mobile social connections: next**, not started. It needs the
 >     owner's go-ahead.
+>
 > No Phase 14 milestone changes wallet, ledger, stake, payout, settlement or
 > fee logic. The games added after Phase 12 (Penalty Shootout, Ice Hockey,
 > Find the Marble, Ludo) are seeded disabled and not authorized for launch

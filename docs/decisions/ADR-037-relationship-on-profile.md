@@ -120,7 +120,8 @@ anything else. It reads it with `SELECT ... FOR SHARE` (below).
   requester always gets the same answer, whatever else is going on. One
   narrow consequence: a request that was created at the same moment as a
   block, from a requester who is now suspended, stays PENDING (and hidden)
-  until the requester is reinstated. The next accept then cancels it.
+  until reinstated or declined. If the requester is reinstated, the next
+  accept then cancels it.
 - **Unchanged:** the friend limits, the lock order and the notifications
   written on accept.
 
