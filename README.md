@@ -7,7 +7,7 @@ Stakes form a prize pool; PlayLe takes a 10% platform fee; the winner
 receives the remaining 90%.
 
 > **CURRENT PHASE: PHASE 14 — COMPLETING THE APPLICATION**
-> **(milestones 14.1-14.6 complete; 14.7 in progress - PR A complete, PR B next)**
+> **(milestones 14.1-14.7 complete)**
 >
 > Phase 14 completes the application in small milestones. Each is approved
 > by the owner before work begins and lands through its own reviewed PR:
@@ -21,17 +21,24 @@ receives the remaining 90%.
 > - 14.6 In-game quick chat (PR #42, merge commit `13e3bf2`). Players send
 >   predefined messages from a server-owned catalog during an active match -
 >   no free text. Design: [ADR-036](docs/decisions/ADR-036-quick-chat.md).
-> - 14.7 Social connections completion - **in progress**, approved by the
->   owner and delivered in two PRs:
->   - **PR A - relationship API and concurrency-test reliability: complete**
+> - 14.7 Social connections completion - the most recent completed
+>   milestone, delivered in two PRs:
+>   - **PR A - relationship API and concurrency-test reliability**
 >     (PR #44, merge commit `b892d92`). Profile and exact-username lookup
 >     return the viewer's own relationship to that player; lookup is
 >     socially throttled; a suspended player's friend request cannot be
 >     accepted, and sending and accepting a request re-check the other
->     player's status under a row lock. Design:
->     [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
->   - **PR B - mobile social connections: next**, not started. It needs the
->     owner's go-ahead.
+>     player's status under a row lock.
+>   - **PR B - mobile social connections** (PR #46, merge commit
+>     `764cdb0`). A player's profile offers the actions that fit that
+>     relationship (add, cancel, accept, decline, remove, block, unblock,
+>     and challenge a friend); Find a player acts on the server's
+>     relationship; friend-request notifications open the right tab.
+>
+>   Design: [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
+>
+> **No later Phase 14 milestone has been approved or started**; each needs
+> the owner's approval first.
 >
 > No Phase 14 milestone changes wallet, ledger, stake, payout, settlement or
 > fee logic. The games added after Phase 12 (Penalty Shootout, Ice Hockey,
@@ -421,8 +428,8 @@ this repository.
   limited, idempotent and delivered in realtime, with catch-up after a
   reconnect. Chat never changes a match, stake, settlement or wallet. See
   [ADR-036](docs/decisions/ADR-036-quick-chat.md).
-- **Phase 14.7 - Social connections completion** (in progress):
-  - **PR A, relationship API (complete; PR #44):**
+- **Phase 14.7 - Social connections completion** (complete; PRs #44 and #46):
+  - **PR A, relationship API (PR #44):**
     - **Relationship field:** `GET /users/:id/profile` and
       `GET /users/lookup` now return the viewer's own relationship to that
       player: `SELF`, `BLOCKED_BY_YOU`, `FRIEND`, `REQUEST_RECEIVED`,
@@ -436,14 +443,34 @@ this repository.
       status under a `FOR SHARE` row lock.
     - **Tests:** the PostgreSQL lock-wait tests were made reliable.
     - **Unchanged:** no schema, admin, mobile, financial or game changes.
-    - **Design:** [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
-  - **PR B, mobile social connections (next; not started):** relationship
-    actions on the player profile, Find a player using the server's
-    relationship, and friend-request notifications opening the Requests tab.
-- **Phase 14 (current)**: milestones 14.1-14.6 above are complete, and
-  14.7 is in progress (PR A complete, PR B next). Any later milestones are
-  not yet approved or started. Each is specified explicitly and approved
-  before implementation begins — see `CLAUDE.md`, "Phase Discipline".
+  - **PR B, mobile social connections (PR #46):**
+    - **Profile actions:** a player's profile shows only the actions that
+      fit the server's relationship:
+      - none: Add friend, Block;
+      - request sent: Cancel request, Block;
+      - request received: Accept, Decline, Block;
+      - friends: Challenge (the existing free-play challenge flow), Remove
+        friend, Block;
+      - blocked by you: Unblock;
+      - your own profile, or a state the app does not know: nothing.
+    - **Behaviour:** one action runs at a time, and the profile is
+      re-fetched after every action. A stale answer says "This changed -
+      refreshed."; a refusal such as a friend-list limit shows the server's
+      own reason.
+    - **Find a player:** acts on the lookup's relationship and request id,
+      not on the loaded lists, and looks the player up again after each
+      action.
+    - **Notifications:** a friend request opens the Requests tab, and an
+      accepted one the Friends tab.
+    - **Friends lists:** they refresh when a profile opened from them
+      closes.
+    - **Unchanged:** mobile only - no API, schema, admin, financial or game
+      changes.
+  - **Design:** [ADR-037](docs/decisions/ADR-037-relationship-on-profile.md).
+- **Phase 14 (current)**: milestones 14.1-14.7 above are complete. Any
+  later milestones are not yet approved or started. Each is specified
+  explicitly and approved before implementation begins — see `CLAUDE.md`,
+  "Phase Discipline".
 
 ## Contribution / Development Workflow
 

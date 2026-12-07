@@ -1,10 +1,14 @@
 # ADR-037: The viewer's relationship on profile and lookup
 
 ## Status
-Accepted (2026-12-07). Phase 14.7, PR A (API), approved by the owner and
-merged in PR #44 (merge commit `b892d92`). The mobile changes follow in a
-separate PR (PR B). Deferred review findings are in OUTSTANDING_WORK item
-48.
+Accepted (2026-12-07). Phase 14.7, approved by the owner and delivered in
+two PRs:
+- **PR A (API):** PR #44, merge commit `b892d92`.
+- **PR B (mobile):** PR #46, merge commit `764cdb0` - see "Mobile client"
+  below.
+
+Deferred review findings are in OUTSTANDING_WORK items 48 (PR A) and 49
+(PR B).
 
 ## Context
 The mobile app could not tell a player what their relationship to another
@@ -214,10 +218,42 @@ throttler as sending friend requests:
   released their locks in `finally`. The match-stakes test still has a
   private copy of the old wait (OUTSTANDING_WORK item 48).
 
+### Mobile client (PR B)
+The app acts only on the relationship the server returns, never on its own
+(paged) friends, requests and blocked lists.
+
+- **Fails closed:** a missing field (an older server), an unrecognised state,
+  a request state without a `requestId`, or a `requestId` on any other state
+  is treated as unknown, and unknown offers no action at all.
+- **Profile actions by state:** `NONE`: Add friend, Block. `REQUEST_SENT`:
+  Cancel request, Block. `REQUEST_RECEIVED`: Accept, Decline, Block.
+  `FRIEND`: Challenge, Remove friend, Block. `BLOCKED_BY_YOU`: Unblock.
+  `SELF` or unknown: nothing. Challenge reuses the existing free-play
+  challenge flow (`ChallengesController.challengeByUserId`). The controller
+  also refuses an action that does not fit the current state, whatever the
+  screen shows.
+- **One action at a time, then re-fetch:** while an action runs every other
+  is refused. Afterwards the profile is fetched again, whether the action
+  succeeded or failed.
+- **Stale or refused:**
+  - **401:** sign in again.
+  - **404:** always stale: "This changed - refreshed."
+  - **409:** stale only if the re-fetched relationship differs (or the player
+    is no longer visible). Otherwise it was a refusal - a friend-list or
+    pending-request limit - and the server's own message is shown.
+- **Find a player:** accepts and cancels by the lookup's `requestId`,
+  unblocks by user id, and looks the player up again after every action.
+- **Notifications:** `FRIEND_REQUEST_RECEIVED` opens `/friends?tab=requests`
+  and `FRIEND_REQUEST_ACCEPTED` `/friends?tab=friends`; any other `tab`
+  opens Friends.
+- **Friends lists:** they are re-fetched when a profile opened from them
+  closes, since the server sends no realtime event for remove, block,
+  unblock or cancel.
+
 ## Consequences
-- **Profile screen:** the mobile app can show the right actions on a profile
+- **Profile screen:** the mobile app shows the right actions on a profile
   and in Find a player from one server answer, whatever the size of the
-  player's lists. That change is the mobile PR.
+  player's lists (PR B).
 - **Cost:** each profile or lookup response costs two more indexed reads.
 - **Rate limit:** lookup now has its own `social` budget per IP: 20 per
   minute by default, counted separately from every other socially throttled
