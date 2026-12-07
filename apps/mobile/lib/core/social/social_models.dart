@@ -99,6 +99,89 @@ final RegExp _uuidPattern = RegExp(
 /// reject a hand-edited or stale route id before making a request for it.
 bool isValidUserId(String value) => _uuidPattern.hasMatch(value);
 
+/// The signed-in player's own relationship to another player, exactly as the
+/// server reports it on the profile and lookup responses (Phase 14.7 -
+/// ADR-037). There is deliberately no state for "this player blocked you": the
+/// server answers 404 for such a player instead.
+enum PlayerRelationshipState {
+  /// Your own account.
+  self,
+
+  /// You have blocked this player.
+  blockedByYou,
+
+  /// You are friends.
+  friend,
+
+  /// This player sent you a friend request that is still pending.
+  requestReceived,
+
+  /// You sent this player a friend request that is still pending.
+  requestSent,
+
+  /// None of the above.
+  none,
+
+  /// Missing, unrecognised (a newer server) or inconsistent. The app offers
+  /// no relationship action at all for it - it fails closed.
+  unknown,
+}
+
+/// `{ state, requestId }` from the server. [requestId] is the pending
+/// request's id, and is set only for [PlayerRelationshipState.requestReceived]
+/// (to accept or decline) and [PlayerRelationshipState.requestSent] (to
+/// cancel).
+class PlayerRelationship {
+  const PlayerRelationship(this.state, {this.requestId});
+
+  /// What the app assumes when the server says nothing it understands.
+  static const unknown = PlayerRelationship(PlayerRelationshipState.unknown);
+
+  /// Parses the `relationship` field. Never throws: a missing field (an older
+  /// server), an unknown state, or a request state without a request id all
+  /// become [unknown], so the rest of the response still shows and no action
+  /// is offered on a guess.
+  factory PlayerRelationship.fromJson(Object? json) {
+    if (json is! Map) {
+      return unknown;
+    }
+    final state = switch (json['state']) {
+      'SELF' => PlayerRelationshipState.self,
+      'BLOCKED_BY_YOU' => PlayerRelationshipState.blockedByYou,
+      'FRIEND' => PlayerRelationshipState.friend,
+      'REQUEST_RECEIVED' => PlayerRelationshipState.requestReceived,
+      'REQUEST_SENT' => PlayerRelationshipState.requestSent,
+      'NONE' => PlayerRelationshipState.none,
+      _ => PlayerRelationshipState.unknown,
+    };
+    final rawId = json['requestId'];
+    final requestId = rawId is String && rawId.isNotEmpty ? rawId : null;
+    final needsId =
+        state == PlayerRelationshipState.requestReceived ||
+        state == PlayerRelationshipState.requestSent;
+    if (state == PlayerRelationshipState.unknown ||
+        needsId != (requestId != null)) {
+      return unknown;
+    }
+    return PlayerRelationship(state, requestId: requestId);
+  }
+
+  final PlayerRelationshipState state;
+  final String? requestId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlayerRelationship &&
+      other.state == state &&
+      other.requestId == requestId;
+
+  @override
+  int get hashCode => Object.hash(state, requestId);
+
+  @override
+  String toString() => 'PlayerRelationship($state, $requestId)';
+}
+
 /// Mirrors `PlayerProfileResponseDto`: the only public profile data there is.
 /// There is deliberately no email, phone, date of birth, role, status,
 /// wallet, stake or avatar field - the server does not send them and this app
@@ -113,6 +196,7 @@ class PlayerProfile {
     required this.wins,
     required this.losses,
     required this.draws,
+    this.relationship = PlayerRelationship.unknown,
   });
 
   factory PlayerProfile.fromJson(Map<String, dynamic> json) {
@@ -125,6 +209,7 @@ class PlayerProfile {
       wins: _requireCount(json, 'wins'),
       losses: _requireCount(json, 'losses'),
       draws: _requireCount(json, 'draws'),
+      relationship: PlayerRelationship.fromJson(json['relationship']),
     );
   }
 
@@ -136,6 +221,9 @@ class PlayerProfile {
   final int wins;
   final int losses;
   final int draws;
+
+  /// The signed-in player's relationship to this player (Phase 14.7).
+  final PlayerRelationship relationship;
 
   /// The name to show: the display name when one is set (and not blank),
   /// otherwise the username.
@@ -584,15 +672,24 @@ class BlockedPlayer {
 /// does not exist and one who has blocked the caller are indistinguishable
 /// (both 404), by design.
 class PlayerLookupResult {
-  const PlayerLookupResult({required this.id, required this.username});
+  const PlayerLookupResult({
+    required this.id,
+    required this.username,
+    this.relationship = PlayerRelationship.unknown,
+  });
 
   factory PlayerLookupResult.fromJson(Map<String, dynamic> json) {
     return PlayerLookupResult(
       id: _requireString(json, 'id'),
       username: _requireString(json, 'username'),
+      relationship: PlayerRelationship.fromJson(json['relationship']),
     );
   }
 
   final String id;
   final String username;
+
+  /// The signed-in player's relationship to this player, from the server
+  /// (Phase 14.7). Find a player acts on this, never on the loaded lists.
+  final PlayerRelationship relationship;
 }

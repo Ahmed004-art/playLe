@@ -451,4 +451,95 @@ void main() {
       expect(isValidUserId('../wallet'), isFalse);
     });
   });
+
+  group('PlayerRelationship (Phase 14.7 - ADR-037)', () {
+    PlayerRelationship parse(Object? json) => PlayerRelationship.fromJson(json);
+
+    test('parses every server state', () {
+      expect(
+        parse({'state': 'SELF', 'requestId': null}).state,
+        PlayerRelationshipState.self,
+      );
+      expect(
+        parse({'state': 'BLOCKED_BY_YOU', 'requestId': null}).state,
+        PlayerRelationshipState.blockedByYou,
+      );
+      expect(
+        parse({'state': 'FRIEND', 'requestId': null}).state,
+        PlayerRelationshipState.friend,
+      );
+      expect(
+        parse({'state': 'NONE', 'requestId': null}).state,
+        PlayerRelationshipState.none,
+      );
+      expect(
+        parse({'state': 'REQUEST_RECEIVED', 'requestId': 'r1'}),
+        const PlayerRelationship(
+          PlayerRelationshipState.requestReceived,
+          requestId: 'r1',
+        ),
+      );
+      expect(
+        parse({'state': 'REQUEST_SENT', 'requestId': 'r2'}),
+        const PlayerRelationship(
+          PlayerRelationshipState.requestSent,
+          requestId: 'r2',
+        ),
+      );
+    });
+
+    test('fails closed to unknown, never throwing', () {
+      for (final json in <Object?>[
+        null, // an older server sends no relationship
+        'FRIEND',
+        <String, dynamic>{},
+        {'state': 'FOLLOWING', 'requestId': null}, // a newer state
+        {'state': 'friend', 'requestId': null}, // wrong case
+        {'state': 'REQUEST_RECEIVED', 'requestId': null}, // no id
+        {'state': 'REQUEST_SENT', 'requestId': ''},
+        {'state': 'REQUEST_SENT', 'requestId': 42},
+        {'state': 'FRIEND', 'requestId': 'r1'}, // an id where none belongs
+      ]) {
+        expect(parse(json), PlayerRelationship.unknown, reason: '$json');
+      }
+    });
+
+    test('the profile and the lookup both carry it', () {
+      final profile = PlayerProfile.fromJson(
+        _profileJson(
+          overrides: {
+            'relationship': {'state': 'REQUEST_SENT', 'requestId': 'out-1'},
+          },
+        ),
+      );
+      expect(
+        profile.relationship,
+        const PlayerRelationship(
+          PlayerRelationshipState.requestSent,
+          requestId: 'out-1',
+        ),
+      );
+
+      final lookup = PlayerLookupResult.fromJson({
+        'id': opponentId,
+        'username': 'ada_l',
+        'relationship': {'state': 'BLOCKED_BY_YOU', 'requestId': null},
+      });
+      expect(lookup.relationship.state, PlayerRelationshipState.blockedByYou);
+    });
+
+    test('a response without the field still parses, as unknown', () {
+      expect(
+        PlayerProfile.fromJson(_profileJson()).relationship,
+        PlayerRelationship.unknown,
+      );
+      expect(
+        PlayerLookupResult.fromJson({
+          'id': opponentId,
+          'username': 'ada_l',
+        }).relationship,
+        PlayerRelationship.unknown,
+      );
+    });
+  });
 }

@@ -231,10 +231,13 @@ GoRouter buildAppRouter(
       ),
       // Friends, friend requests and blocked players (Phase 12 PR 5). The
       // screen builds its own controller once, for the signed-in player, and
-      // disposes it (and its realtime listeners) with the screen.
+      // disposes it (and its realtime listeners) with the screen. `?tab=`
+      // (friends, requests or blocked; Phase 14.7) picks the opening tab -
+      // anything else opens Friends.
       GoRoute(
         path: '/friends',
         builder: (context, state) => FriendsScreen(
+          initialTab: FriendsTab.fromQuery(state.uri.queryParameters['tab']),
           authController: authController,
           createController: (myUserId) => FriendsHubController(
             social: sl<SocialRepository>(),
@@ -261,6 +264,10 @@ GoRouter buildAppRouter(
             repository: sl<SocialRepository>(),
             authController: authController,
             reportRepository: sl<ReportRepository>(),
+            // Phase 14.7: a friend can be challenged from their profile,
+            // through the same free-play challenge flow as the Friends tab.
+            gamesRepository: sl<GamesRepository>(),
+            createChallenge: challengesController.challengeByUserId,
           );
         },
       ),

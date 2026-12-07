@@ -1,41 +1,17 @@
 import 'package:flutter/foundation.dart';
 
-import '../challenges/challenge_models.dart';
-import '../errors/app_exception.dart';
 import '../games/game_models.dart';
 import '../games/games_repository.dart';
 import '../logging/app_logger.dart';
 import '../network/websocket_client.dart';
 import '../realtime/realtime_connection_manager.dart';
 import 'paged_list_controller.dart';
+import 'social_actions.dart';
 import 'social_errors.dart';
 import 'social_models.dart';
 import 'social_repository.dart';
 
-/// The result of a user action (send, accept, block, challenge, ...). The UI
-/// shows [SocialActionSuccess] only after the server confirmed the change.
-sealed class SocialActionResult {
-  const SocialActionResult();
-}
-
-class SocialActionSuccess extends SocialActionResult {
-  const SocialActionSuccess(this.message);
-  final String message;
-}
-
-class SocialActionFailure extends SocialActionResult {
-  const SocialActionFailure(this.message, {this.sessionExpired = false});
-
-  final String message;
-
-  /// The failure was a 401: the session is no longer valid.
-  final bool sessionExpired;
-}
-
-/// The same action was already in progress, so this tap did nothing.
-class SocialActionBusy extends SocialActionResult {
-  const SocialActionBusy();
-}
+export 'social_actions.dart';
 
 sealed class LookupOutcome {
   const LookupOutcome();
@@ -65,28 +41,6 @@ class LookupFailed extends LookupOutcome {
 class LookupBusy extends LookupOutcome {
   const LookupBusy();
 }
-
-/// How another player relates to the signed-in player, as far as the loaded
-/// lists show.
-enum PlayerRelation { none, friend, requestSent, requestReceived, blocked }
-
-/// The games a challenge can be sent for, or why they could not be loaded.
-class GamesLoadResult {
-  const GamesLoadResult({
-    this.games = const [],
-    this.error,
-    this.sessionExpired = false,
-  });
-
-  final List<GameInfo> games;
-  final String? error;
-  final bool sessionExpired;
-}
-
-/// Creates a free-play challenge to [opponentUserId] for [gameId] through the
-/// app's existing challenge flow (`ChallengesController.challengeByUserId`).
-typedef CreateChallenge =
-    Future<ChallengeInfo> Function(String gameId, String opponentUserId);
 
 /// Owns the signed-in player's friends, friend requests (incoming and sent),
 /// blocked players and the actions on them, for one Friends screen.
@@ -234,52 +188,6 @@ class FriendsHubController extends ChangeNotifier {
       );
   }
 
-  // ---- what is already known ----------------------------------------------
-
-  List<T> _itemsOf<T>(PagedListController<T> list) {
-    final state = list.state;
-    return state is PagedListLoaded<T> ? state.items : <T>[];
-  }
-
-  /// How [userId] relates to the signed-in player, **from the pages loaded so
-  /// far** (a hint for the UI, never a decision: the server still has the last
-  /// word on every action).
-  PlayerRelation relationTo(String userId) {
-    if (_itemsOf(blocked).any((b) => b.userId == userId)) {
-      return PlayerRelation.blocked;
-    }
-    if (_itemsOf(friends).any((f) => f.userId == userId)) {
-      return PlayerRelation.friend;
-    }
-    if (incomingRequestFrom(userId) != null) {
-      return PlayerRelation.requestReceived;
-    }
-    if (_itemsOf(outgoing).any((r) => r.player.id == userId)) {
-      return PlayerRelation.requestSent;
-    }
-    return PlayerRelation.none;
-  }
-
-  /// The loaded incoming request from [userId], if any.
-  FriendRequestInfo? incomingRequestFrom(String userId) {
-    for (final request in _itemsOf(incoming)) {
-      if (request.player.id == userId) {
-        return request;
-      }
-    }
-    return null;
-  }
-
-  /// The loaded blocked-player entry for [userId], if any.
-  BlockedPlayer? blockedEntryFor(String userId) {
-    for (final entry in _itemsOf(blocked)) {
-      if (entry.userId == userId) {
-        return entry;
-      }
-    }
-    return null;
-  }
-
   // ---- actions ------------------------------------------------------------
 
   /// Sends a friend request to [userId]. The server may instead *accept* a
@@ -299,12 +207,21 @@ class FriendsHubController extends ChangeNotifier {
     });
   }
 
-  Future<SocialActionResult> acceptRequest(FriendRequestInfo request) {
-    return _runRequestAction(request.id, () async {
-      await _social.acceptFriendRequest(request.id);
-      incoming.removeWhere((r) => r.id == request.id);
+  Future<SocialActionResult> acceptRequest(FriendRequestInfo request) =>
+      acceptRequestById(request.id, request.player.displayLabel);
+
+  /// Accepts the pending request [requestId] from [displayName] - the id the
+  /// server gave (Find a player uses the lookup's `requestId`), so it works
+  /// whether or not that request is on a loaded page.
+  Future<SocialActionResult> acceptRequestById(
+    String requestId,
+    String displayName,
+  ) {
+    return _runRequestAction(requestId, () async {
+      await _social.acceptFriendRequest(requestId);
+      incoming.removeWhere((r) => r.id == requestId);
       await Future.wait([friends.reload(), incoming.reload()]);
-      return 'You and ${request.player.displayLabel} are now friends.';
+      return 'You and $displayName are now friends.';
     }, reconcile: incoming.reload);
   }
 
@@ -317,12 +234,20 @@ class FriendsHubController extends ChangeNotifier {
     }, reconcile: incoming.reload);
   }
 
-  Future<SocialActionResult> cancelRequest(FriendRequestInfo request) {
-    return _runRequestAction(request.id, () async {
-      await _social.cancelFriendRequest(request.id);
-      outgoing.removeWhere((r) => r.id == request.id);
+  Future<SocialActionResult> cancelRequest(FriendRequestInfo request) =>
+      cancelRequestById(request.id, request.player.displayLabel);
+
+  /// Cancels the signed-in player's pending request [requestId] to
+  /// [displayName], by the id the server gave.
+  Future<SocialActionResult> cancelRequestById(
+    String requestId,
+    String displayName,
+  ) {
+    return _runRequestAction(requestId, () async {
+      await _social.cancelFriendRequest(requestId);
+      outgoing.removeWhere((r) => r.id == requestId);
       await outgoing.reload();
-      return 'Request to ${request.player.displayLabel} cancelled.';
+      return 'Request to $displayName cancelled.';
     }, reconcile: outgoing.reload);
   }
 
@@ -352,12 +277,18 @@ class FriendsHubController extends ChangeNotifier {
 
   /// Unblocks a player. This restores **nothing**: the server does not bring
   /// back a friendship or a request, so only the blocked list is refreshed.
-  Future<SocialActionResult> unblockPlayer(BlockedPlayer player) {
-    return _runPlayerAction(player.userId, () async {
-      await _social.unblockPlayer(player.userId);
-      blocked.removeWhere((b) => b.userId == player.userId);
+  Future<SocialActionResult> unblockPlayer(BlockedPlayer player) =>
+      unblockById(player.userId, player.displayLabel);
+
+  /// Unblocks [userId] directly by id: it needs no entry from the (paged)
+  /// blocked list, so Find a player can unblock anyone the server says you
+  /// blocked.
+  Future<SocialActionResult> unblockById(String userId, String displayName) {
+    return _runPlayerAction(userId, () async {
+      await _social.unblockPlayer(userId);
+      blocked.removeWhere((b) => b.userId == userId);
       await blocked.reload();
-      return '${player.displayLabel} is unblocked. Friendships and requests '
+      return '$displayName is unblocked. Friendships and requests '
           'are not restored.';
     });
   }
@@ -385,7 +316,7 @@ class FriendsHubController extends ChangeNotifier {
           return const LookupNotFound();
         case SocialFailureKind.unauthorized:
           return const LookupFailed(
-            _sessionExpiredMessage,
+            socialSessionExpiredMessage,
             sessionExpired: true,
           );
         case SocialFailureKind.other:
@@ -403,19 +334,11 @@ class FriendsHubController extends ChangeNotifier {
     if (cached != null) {
       return GamesLoadResult(games: cached);
     }
-    try {
-      final games = await _games.listGames();
-      _loadedGames = games;
-      return GamesLoadResult(games: games);
-    } catch (e) {
-      if (classifyFailure(e) == SocialFailureKind.unauthorized) {
-        return const GamesLoadResult(
-          error: _sessionExpiredMessage,
-          sessionExpired: true,
-        );
-      }
-      return GamesLoadResult(error: friendlyFailureMessage(e));
+    final result = await loadChallengeGames(_games);
+    if (result.error == null) {
+      _loadedGames = result.games;
     }
+    return result;
   }
 
   /// Sends [friend] a free-play challenge for [game] through the existing
@@ -425,19 +348,8 @@ class FriendsHubController extends ChangeNotifier {
   Future<SocialActionResult> challengeFriend(FriendInfo friend, GameInfo game) {
     return _runPlayerAction(friend.userId, () async {
       await _createChallenge(game.id, friend.userId);
-      return 'Challenge sent to ${friend.displayLabel} for ${game.displayName}. '
-          'They can accept it from that game\'s lobby.';
-    }, failureMessage: _challengeFailureMessage);
-  }
-
-  static const String _sessionExpiredMessage =
-      'Your session has expired. Please sign in again.';
-
-  String _challengeFailureMessage(Object error) {
-    if (error is NetworkException && error.statusCode == 404) {
-      return 'That player is unavailable right now.';
-    }
-    return friendlyFailureMessage(error);
+      return challengeSentMessage(friend.displayLabel, game);
+    }, failureMessage: challengeFailureMessage);
   }
 
   // ---- plumbing -----------------------------------------------------------
@@ -474,7 +386,7 @@ class FriendsHubController extends ChangeNotifier {
       AppLogger.instance.warning('Social action failed: $e');
       if (classifyFailure(e) == SocialFailureKind.unauthorized) {
         return const SocialActionFailure(
-          _sessionExpiredMessage,
+          socialSessionExpiredMessage,
           sessionExpired: true,
         );
       }

@@ -44,7 +44,7 @@ class FriendsHarness {
     final hub = FriendsHubController(
       social: social,
       games: games,
-      createChallenge: _createChallenge,
+      createChallenge: createChallenge,
       webSocketClient: ws,
       realtimeConnectionManager: realtime,
       myUserId: myUserId,
@@ -54,7 +54,10 @@ class FriendsHarness {
     return hub;
   }
 
-  Future<ChallengeInfo> _createChallenge(
+  /// The challenge flow, as the app's `challengeByUserId`: records the
+  /// challenge, then honours [challengeGate] and [challengeError]. Shared by
+  /// the Friends screen and a player's profile.
+  Future<ChallengeInfo> createChallenge(
     String gameId,
     String opponentUserId,
   ) async {

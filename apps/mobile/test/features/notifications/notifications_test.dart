@@ -90,13 +90,15 @@ void main() {
   group('AppNotification', () {
     test('says what happened and where it leads, for every kind', () {
       final cases = {
+        // Phase 14.7: a new request opens the Requests tab, an accepted one
+        // the Friends tab.
         'FRIEND_REQUEST_RECEIVED': (
           'Ama sent you a friend request',
-          '/friends',
+          '/friends?tab=requests',
         ),
         'FRIEND_REQUEST_ACCEPTED': (
           'Ama accepted your friend request',
-          '/friends',
+          '/friends?tab=friends',
         ),
         'CHALLENGE_RECEIVED': (
           'Ama challenged you to Tic Tac Toe',

@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:playle_mobile/core/auth/auth_state.dart';
 import 'package:playle_mobile/core/errors/app_exception.dart';
+import 'package:playle_mobile/core/notifications/notification_models.dart';
 import 'package:playle_mobile/core/social/social_models.dart';
+import 'package:playle_mobile/features/social/friends_screen.dart';
 
 import '../../core/social/fake_social_repository.dart';
 import '../../core/social/friends_harness.dart';
@@ -688,21 +690,26 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('finds a player and sends a friend request', (tester) async {
-      final opened = await _open(tester);
+    testWidgets(
+      'finds a player, sends a friend request, and the result is looked up again',
+      (tester) async {
+        final opened = await _open(tester);
 
-      await search(tester, 'ada_l');
-      expect(find.text('@ada_l'), findsOneWidget);
-      await tester.tap(find.text('Add friend'));
-      await tester.pumpAndSettle();
+        await search(tester, 'ada_l');
+        expect(find.text('@ada_l'), findsOneWidget);
+        await tester.tap(find.text('Add friend'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Friend request sent to ada_l.'), findsOneWidget);
-      expect(find.text('Find a player'), findsNothing); // the sheet closed
-      expect(opened.social.callsTo('send'), 1);
-
-      await _openTab(tester, 'Requests');
-      expect(find.text('Request sent'), findsOneWidget);
-    });
+        expect(find.text('Friend request sent to ada_l.'), findsOneWidget);
+        expect(opened.social.callsTo('send'), 1);
+        // The sheet stays open and shows what the server now reports.
+        expect(opened.social.callsTo('lookup'), 2);
+        expect(find.text('Find a player'), findsOneWidget);
+        expect(find.text('Request sent'), findsOneWidget);
+        expect(find.byKey(const Key('find-cancel-request')), findsOneWidget);
+        expect(find.text('Add friend'), findsNothing);
+      },
+    );
 
     testWidgets(
       'a username that does not exist, or has blocked you, is "no player found"',
@@ -786,11 +793,108 @@ void main() {
       await tester.tap(find.text('Accept their request'));
       await tester.pumpAndSettle();
 
-      expect(opened.social.callsTo('accept'), 1);
-      expect(
-        find.text('You and Ada Lovelace are now friends.'),
-        findsOneWidget,
+      expect(opened.social.log, contains('accept:in-1'));
+      expect(find.text('You and ada_l are now friends.'), findsOneWidget);
+      // Looked up again: now friends.
+      expect(find.text('Already friends'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a request beyond the loaded pages is still shown and accepted by its server id',
+      (tester) async {
+        final opened = await _open(
+          tester,
+          pageSize: 2,
+          seed: (h) {
+            for (var i = 0; i < 4; i++) {
+              h.social.incoming.add(
+                buildRequest(
+                  id: 'filler-$i',
+                  playerId: 'filler-$i',
+                  username: 'filler$i',
+                ),
+              );
+            }
+            h.social.incoming.add(buildRequest(id: 'in-late'));
+          },
+        );
+
+        await search(tester, 'ada_l');
+        await tester.tap(find.byKey(const Key('find-accept-request')));
+        await tester.pumpAndSettle();
+
+        expect(opened.social.log, contains('accept:in-late'));
+        expect(find.text('Already friends'), findsOneWidget);
+      },
+    );
+
+    testWidgets('a sent request can be cancelled by its server id', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        seed: (h) => h.social.outgoing.add(
+          buildRequest(id: 'out-7', direction: FriendRequestDirection.outgoing),
+        ),
       );
+
+      await search(tester, 'ada_l');
+      await tester.tap(find.byKey(const Key('find-cancel-request')));
+      await tester.pumpAndSettle();
+
+      expect(opened.social.log, contains('cancel:out-7'));
+      expect(find.text('Request to ada_l cancelled.'), findsOneWidget);
+      expect(find.text('Add friend'), findsOneWidget);
+    });
+
+    testWidgets(
+      'unblocks by id even when the block is not on a loaded page, and shows Add friend after',
+      (tester) async {
+        final opened = await _open(
+          tester,
+          pageSize: 1,
+          seed: (h) => h.social.blocks
+            ..add(
+              buildBlocked(
+                userId: otherOpponentId,
+                username: 'grace_h',
+                displayName: 'Grace Hopper',
+              ),
+            )
+            ..add(buildBlocked()),
+        );
+
+        await search(tester, 'ada_l');
+        await tester.tap(find.byKey(const Key('find-unblock')));
+        await tester.pumpAndSettle();
+
+        expect(opened.social.log, contains('unblock:$opponentId'));
+        expect(find.textContaining('ada_l is unblocked'), findsOneWidget);
+        expect(find.text('Add friend'), findsOneWidget);
+      },
+    );
+
+    testWidgets('an unknown relationship offers no action, only the profile', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        seed: (h) => h.social.relationshipOverride = PlayerRelationship.unknown,
+      );
+
+      await search(tester, 'ada_l');
+
+      expect(find.text('@ada_l'), findsOneWidget);
+      for (final label in [
+        'Add friend',
+        'Accept their request',
+        'Unblock',
+        'Request sent',
+        'Already friends',
+      ]) {
+        expect(find.text(label), findsNothing, reason: label);
+      }
+      expect(find.text('View profile'), findsOneWidget);
     });
 
     testWidgets('a player you blocked offers Unblock, not Add friend', (
@@ -846,6 +950,94 @@ void main() {
       await tester.pump();
 
       expect(opened.auth.repository.loggedOut, isTrue);
+    });
+  });
+
+  group('opening tab (Phase 14.7)', () {
+    int selectedTab(WidgetTester tester) =>
+        DefaultTabController.of(tester.element(find.byType(TabBarView))).index;
+
+    AppNotification notification(String kind) => AppNotification.fromJson({
+      'id': 'n-$kind',
+      'kind': kind,
+      'read': false,
+      'createdAt': DateTime.utc(2026, 12, 7).toIso8601String(),
+      'actor': {
+        'id': opponentId,
+        'username': 'ada_l',
+        'displayName': 'Ada Lovelace',
+        'avatarKey': null,
+      },
+      'matchId': null,
+      'challengeId': null,
+      'gameId': null,
+      'outcome': null,
+      'terminationReason': null,
+    });
+
+    testWidgets('a friend-request notification opens the Requests tab', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        location: '/account',
+        seed: (h) => h.social.incoming.add(buildRequest(id: 'in-1')),
+      );
+
+      unawaited(
+        opened.router.push(notification('FRIEND_REQUEST_RECEIVED').route!),
+      );
+      await tester.pumpAndSettle();
+
+      expect(selectedTab(tester), FriendsTab.requests.index);
+      expect(find.text('Wants to be your friend'), findsOneWidget);
+      expect(find.text('Accept'), findsOneWidget);
+    });
+
+    testWidgets('an accepted-request notification opens the Friends tab', (
+      tester,
+    ) async {
+      final opened = await _open(
+        tester,
+        location: '/account',
+        seed: (h) => h.social.friends.add(buildFriend()),
+      );
+
+      unawaited(
+        opened.router.push(notification('FRIEND_REQUEST_ACCEPTED').route!),
+      );
+      await tester.pumpAndSettle();
+
+      expect(selectedTab(tester), FriendsTab.friends.index);
+      expect(find.byTooltip('Challenge Ada Lovelace'), findsOneWidget);
+    });
+
+    testWidgets('?tab=blocked opens the Blocked tab', (tester) async {
+      await _open(
+        tester,
+        location: '/friends?tab=blocked',
+        seed: (h) => h.social.blocks.add(buildBlocked()),
+      );
+
+      expect(selectedTab(tester), FriendsTab.blocked.index);
+      expect(find.text('Unblock'), findsOneWidget);
+    });
+
+    testWidgets('no tab, or an unknown one, opens the Friends tab', (
+      tester,
+    ) async {
+      for (final location in ['/friends', '/friends?tab=nonsense']) {
+        await _open(tester, location: location);
+        expect(selectedTab(tester), FriendsTab.friends.index, reason: location);
+      }
+    });
+
+    test('FriendsTab.fromQuery', () {
+      expect(FriendsTab.fromQuery('friends'), FriendsTab.friends);
+      expect(FriendsTab.fromQuery('requests'), FriendsTab.requests);
+      expect(FriendsTab.fromQuery('blocked'), FriendsTab.blocked);
+      expect(FriendsTab.fromQuery(null), FriendsTab.friends);
+      expect(FriendsTab.fromQuery('REQUESTS'), FriendsTab.friends);
     });
   });
 
