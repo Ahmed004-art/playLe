@@ -1,8 +1,10 @@
 # ADR-037: The viewer's relationship on profile and lookup
 
 ## Status
-Proposed (2026-12-06). Phase 14.7, PR A (API). Approved by the owner as a
-specification; the mobile changes follow in a separate PR.
+Accepted (2026-12-07). Phase 14.7, PR A (API), approved by the owner and
+merged in PR #44 (merge commit `b892d92`). The mobile changes follow in a
+separate PR (PR B). Deferred review findings are in OUTSTANDING_WORK item
+48.
 
 ## Context
 The mobile app could not tell a player what their relationship to another
@@ -115,7 +117,10 @@ anything else. It reads it with `SELECT ... FOR SHARE` (below).
   inbox, as `listRequests` already behaves, and can be accepted.
 - **Decline and cancel are still allowed:** they only close the request.
 - **Order:** the status check comes before the block re-check, so a suspended
-  requester always gets the same answer, whatever else is going on.
+  requester always gets the same answer, whatever else is going on. One
+  narrow consequence: a request that was created at the same moment as a
+  block, from a requester who is now suspended, stays PENDING (and hidden)
+  until the requester is reinstated. The next accept then cancels it.
 - **Unchanged:** the friend limits, the lock order and the notifications
   written on accept.
 
@@ -193,11 +198,20 @@ throttler as sending friend requests:
   `wait_event_type === 'Lock'` then failed.
 - **No assertion is weakened:** the helper does not assume what the wait
   event is. Callers still assert that it is `Lock`.
-- **Locks are always released:** the friends and blocks tests that hold the
-  pair lock now release it in a `finally` block, so a failing assertion can
-  no longer leave the held transaction open and time out `afterAll`.
+- **Shared race-test helpers** (also in `test/pg-locks.ts`), used by all 10
+  PostgreSQL race tests in the friends and blocks e2e suites:
+  - **`holdTransaction`:** holds a lock in a test-owned transaction. If that
+    transaction fails before it takes the lock, the test fails at once
+    instead of hanging.
+  - **`releaseAndSettle`:** runs in each test's `finally`. It releases the
+    lock and waits for the holding transaction and every in-flight request
+    to finish. It never throws, so it cannot replace the error that failed
+    the test.
+  - **`RACE_TEST_TIMEOUT_MS` (15 s):** a per-test timeout above the helper's
+    5 s wait, so a missing lock fails with the helper's own message.
 - **Callers that needed no change:** the wallet and payments callers already
-  released in `finally`.
+  released their locks in `finally`. The match-stakes test still has a
+  private copy of the old wait (OUTSTANDING_WORK item 48).
 
 ## Consequences
 - **Profile screen:** the mobile app can show the right actions on a profile
