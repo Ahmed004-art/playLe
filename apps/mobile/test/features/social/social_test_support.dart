@@ -59,6 +59,7 @@ GoRouter buildSocialRouter({
       GoRoute(
         path: '/friends',
         builder: (context, state) => FriendsScreen(
+          initialTab: FriendsTab.fromQuery(state.uri.queryParameters['tab']),
           authController: auth,
           createController: friendsHarness.create,
         ),
@@ -72,6 +73,9 @@ GoRouter buildSocialRouter({
             userId: userId,
             repository: social,
             authController: auth,
+            // The same challenge flow the Friends tab uses (Phase 14.7).
+            gamesRepository: friendsHarness.games,
+            createChallenge: friendsHarness.createChallenge,
           );
         },
       ),

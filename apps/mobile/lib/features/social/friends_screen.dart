@@ -13,9 +13,35 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/loading_view.dart';
 import '../../core/widgets/player_avatar.dart';
 import '../../core/widgets/session_expired_view.dart';
+import 'social_action_ui.dart';
 
 /// Builds the controller for one Friends screen, for the signed-in player.
 typedef FriendsHubFactory = FriendsHubController Function(String myUserId);
+
+/// The Friends screen's tabs, in order. `/friends?tab=` names one (Phase
+/// 14.7): a friend-request notification opens [requests], an accepted one
+/// [friends].
+enum FriendsTab {
+  friends('friends'),
+  requests('requests'),
+  blocked('blocked');
+
+  const FriendsTab(this.queryValue);
+
+  /// The `tab` query value that selects it.
+  final String queryValue;
+
+  /// The tab named by a `tab` query value; anything else (or nothing) is
+  /// [friends].
+  static FriendsTab fromQuery(String? value) {
+    for (final tab in values) {
+      if (tab.queryValue == value) {
+        return tab;
+      }
+    }
+    return friends;
+  }
+}
 
 /// Friends, friend requests and blocked players in one place (Phase 12 PR 5):
 /// three tabs - **Friends** (with presence and a Challenge action),
@@ -35,10 +61,14 @@ class FriendsScreen extends StatefulWidget {
     super.key,
     required this.authController,
     required this.createController,
+    this.initialTab = FriendsTab.friends,
   });
 
   final AuthController authController;
   final FriendsHubFactory createController;
+
+  /// The tab the screen opens on.
+  final FriendsTab initialTab;
 
   @override
   State<FriendsScreen> createState() => _FriendsScreenState();
@@ -76,82 +106,19 @@ class _FriendsScreenState extends State<FriendsScreen> {
     if (!mounted) {
       return false;
     }
-    final messenger = ScaffoldMessenger.of(context);
-    final router = GoRouter.of(context);
-    switch (result) {
-      case SocialActionSuccess(message: final message):
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(message),
-            action: challengedGame == null
-                ? null
-                : SnackBarAction(
-                    label: 'Open lobby',
-                    onPressed: () => router.push(
-                      '/games/${challengedGame.id}'
-                      '?name=${Uri.encodeQueryComponent(challengedGame.displayName)}',
-                    ),
-                  ),
-          ),
-        );
-        return true;
-      case SocialActionFailure(
-        message: final message,
-        sessionExpired: final expired,
-      ):
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(message),
-            action: expired
-                ? SnackBarAction(
-                    label: 'Sign in again',
-                    onPressed: _signInAgain,
-                  )
-                : null,
-          ),
-        );
-        return false;
-      case SocialActionBusy():
-        return false;
-    }
-  }
-
-  Future<bool> _confirm({
-    required String title,
-    required String message,
-    required String confirmLabel,
-  }) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
+    return showSocialActionResult(
+      context,
+      result,
+      onSignIn: _signInAgain,
+      challengedGame: challengedGame,
     );
-    return confirmed ?? false;
   }
 
   Future<void> _removeFriend(
     FriendsHubController hub,
     FriendInfo friend,
   ) async {
-    final confirmed = await _confirm(
-      title: 'Remove ${friend.displayLabel}?',
-      message:
-          'You will no longer be friends. You can send a new request later.',
-      confirmLabel: 'Remove',
-    );
-    if (confirmed) {
+    if (await confirmRemoveFriend(context, friend.displayLabel)) {
       await _handle(hub.removeFriend(friend));
     }
   }
@@ -161,30 +128,32 @@ class _FriendsScreenState extends State<FriendsScreen> {
     String userId,
     String name,
   ) async {
-    final confirmed = await _confirm(
-      title: 'Block $name?',
-      message:
-          'You will no longer be friends, any pending requests and challenges '
-          'between you are cancelled, and neither of you can challenge the '
-          'other. Unblocking later does not restore them.',
-      confirmLabel: 'Block',
-    );
-    if (confirmed) {
+    if (await confirmBlockPlayer(context, name)) {
       await _handle(hub.blockPlayer(userId, name));
     }
   }
 
   Future<void> _challenge(FriendsHubController hub, FriendInfo friend) async {
-    final game = await showModalBottomSheet<GameInfo>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) =>
-          _GamePickerSheet(hub: hub, friendName: friend.displayLabel),
+    final game = await pickChallengeGame(
+      context,
+      playerName: friend.displayLabel,
+      loadGames: hub.loadGames,
     );
     if (game == null || !mounted) {
       return;
     }
     await _handle(hub.challengeFriend(friend, game), challengedGame: game);
+  }
+
+  /// Opens a player's profile on top of this screen. Phase 14.7: the
+  /// profile can add, accept, cancel, remove, block or unblock - and the
+  /// server sends no realtime event for most of those - so when the profile
+  /// closes every list is re-fetched, and nothing it changed stays stale here.
+  Future<void> _openProfile(FriendsHubController hub, String userId) async {
+    await context.push('/players/$userId');
+    if (mounted) {
+      await hub.refreshAll();
+    }
   }
 
   Future<void> _openFindPlayer(FriendsHubController hub) {
@@ -201,7 +170,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           onSignIn: _signInAgain,
           onOpenProfile: (userId) {
             Navigator.of(sheetContext).pop();
-            context.push('/players/$userId');
+            _openProfile(hub, userId);
           },
         ),
       ),
@@ -229,7 +198,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
     }
 
     return DefaultTabController(
-      length: 3,
+      length: FriendsTab.values.length,
+      initialIndex: widget.initialTab.index,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Friends'),
@@ -277,7 +247,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         itemBuilder: (friend) => _FriendTile(
           friend: friend,
           busy: hub.isPlayerBusy(friend.userId),
-          onOpenProfile: () => context.push('/players/${friend.userId}'),
+          onOpenProfile: () => _openProfile(hub, friend.userId),
           onChallenge: () => _challenge(hub, friend),
           onRemove: () => _removeFriend(hub, friend),
           onBlock: () => _blockPlayer(hub, friend.userId, friend.displayLabel),
@@ -298,7 +268,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           itemBuilder: (request) => _IncomingRequestTile(
             request: request,
             busy: hub.isRequestBusy(request.id),
-            onOpenProfile: () => context.push('/players/${request.player.id}'),
+            onOpenProfile: () => _openProfile(hub, request.player.id),
             onAccept: () => _handle(hub.acceptRequest(request)),
             onDecline: () => _handle(hub.declineRequest(request)),
           ),
@@ -312,7 +282,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           itemBuilder: (request) => _SentRequestTile(
             request: request,
             busy: hub.isRequestBusy(request.id),
-            onOpenProfile: () => context.push('/players/${request.player.id}'),
+            onOpenProfile: () => _openProfile(hub, request.player.id),
             onCancel: () => _handle(hub.cancelRequest(request)),
           ),
         ),
@@ -339,7 +309,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           itemBuilder: (player) => _BlockedTile(
             player: player,
             busy: hub.isPlayerBusy(player.userId),
-            onOpenProfile: () => context.push('/players/${player.userId}'),
+            onOpenProfile: () => _openProfile(hub, player.userId),
             onUnblock: () => _handle(hub.unblockPlayer(player)),
           ),
         ),
@@ -767,100 +737,6 @@ class _BlockedTile extends StatelessWidget {
   }
 }
 
-// ---- challenge game picker -------------------------------------------------
-
-class _GamePickerSheet extends StatefulWidget {
-  const _GamePickerSheet({required this.hub, required this.friendName});
-
-  final FriendsHubController hub;
-  final String friendName;
-
-  @override
-  State<_GamePickerSheet> createState() => _GamePickerSheetState();
-}
-
-class _GamePickerSheetState extends State<_GamePickerSheet> {
-  late Future<GamesLoadResult> _games;
-
-  @override
-  void initState() {
-    super.initState();
-    _games = widget.hub.loadGames();
-  }
-
-  void _retry() {
-    setState(() => _games = widget.hub.loadGames());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Challenge ${widget.friendName}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Choose a game. This is a free-play challenge.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            FutureBuilder<GamesLoadResult>(
-              future: _games,
-              builder: (context, snapshot) {
-                final result = snapshot.data;
-                if (result == null) {
-                  return const Padding(
-                    padding: EdgeInsets.all(AppSpacing.lg),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                final error = result.error;
-                if (error != null) {
-                  return Column(
-                    children: [
-                      Text(error, textAlign: TextAlign.center),
-                      const SizedBox(height: AppSpacing.sm),
-                      if (!result.sessionExpired)
-                        OutlinedButton(
-                          onPressed: _retry,
-                          child: const Text('Retry'),
-                        ),
-                    ],
-                  );
-                }
-                if (result.games.isEmpty) {
-                  return const Text('No games are available right now.');
-                }
-                return Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final game in result.games)
-                        ListTile(
-                          leading: const Icon(Icons.sports_esports),
-                          title: Text(game.displayName),
-                          subtitle: const Text('Free play'),
-                          onTap: () => Navigator.of(context).pop(game),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 // ---- find a player ---------------------------------------------------------
 
 class _FindPlayerSheet extends StatefulWidget {
@@ -885,28 +761,50 @@ class _FindPlayerSheetState extends State<_FindPlayerSheet> {
   LookupOutcome? _outcome;
   bool _searching = false;
 
+  /// The username of the shown result, so it can be looked up again after an
+  /// action even if the text field was edited meanwhile.
+  String? _shownUsername;
+
   @override
   void dispose() {
     _username.dispose();
     super.dispose();
   }
 
-  Future<void> _search() async {
+  Future<void> _search() => _lookup(_username.text, clear: true);
+
+  /// Runs the lookup and shows what the server answered. With [clear] the
+  /// previous result disappears while searching; a refresh after an action
+  /// keeps it on screen until the new answer arrives.
+  Future<void> _lookup(String username, {required bool clear}) async {
     if (_searching) {
       return;
     }
     setState(() {
       _searching = true;
-      _outcome = null;
+      if (clear) {
+        _outcome = null;
+      }
     });
-    final outcome = await widget.hub.lookup(_username.text);
+    final outcome = await widget.hub.lookup(username);
     if (!mounted) {
       return;
     }
     setState(() {
       _searching = false;
       _outcome = outcome;
+      _shownUsername = outcome is LookupFound ? outcome.player.username : null;
     });
+  }
+
+  /// Runs an action on the shown player, then asks the server again, so the
+  /// card always shows the relationship it now reports - success or not.
+  Future<void> _act(Future<SocialActionResult> action) async {
+    await widget.onAction(action);
+    final username = _shownUsername;
+    if (mounted && username != null) {
+      await _lookup(username, clear: false);
+    }
   }
 
   @override
@@ -986,11 +884,12 @@ class _FindPlayerSheetState extends State<_FindPlayerSheet> {
     }
     if (outcome is LookupFound) {
       return ListenableBuilder(
-        listenable: widget.hub.lists,
+        listenable: widget.hub,
         builder: (context, _) => _FoundPlayerCard(
           hub: widget.hub,
           player: outcome.player,
-          onAction: widget.onAction,
+          refreshing: _searching,
+          onAction: _act,
           onOpenProfile: widget.onOpenProfile,
         ),
       );
@@ -1003,69 +902,76 @@ class _FoundPlayerCard extends StatelessWidget {
   const _FoundPlayerCard({
     required this.hub,
     required this.player,
+    required this.refreshing,
     required this.onAction,
     required this.onOpenProfile,
   });
 
   final FriendsHubController hub;
   final PlayerLookupResult player;
-  final Future<bool> Function(Future<SocialActionResult> action) onAction;
+
+  /// The result is being looked up again after an action.
+  final bool refreshing;
+  final Future<void> Function(Future<SocialActionResult> action) onAction;
   final void Function(String userId) onOpenProfile;
 
   @override
   Widget build(BuildContext context) {
-    final busy = hub.isPlayerBusy(player.id);
-    final relation = hub.relationTo(player.id);
+    final relationship = player.relationship;
+    final requestId = relationship.requestId;
+    final busy =
+        refreshing ||
+        hub.isPlayerBusy(player.id) ||
+        (requestId != null && hub.isRequestBusy(requestId));
+    final name = player.username;
 
-    final Widget primary;
-    switch (relation) {
-      case PlayerRelation.friend:
-        primary = const OutlinedButton(
-          onPressed: null,
-          child: Text('Already friends'),
-        );
-      case PlayerRelation.requestSent:
-        primary = const OutlinedButton(
-          onPressed: null,
-          child: Text('Request sent'),
-        );
-      case PlayerRelation.requestReceived:
-        final request = hub.incomingRequestFrom(player.id);
-        primary = FilledButton(
-          onPressed: busy || request == null
-              ? null
-              : () => onAction(hub.acceptRequest(request)),
-          child: const Text('Accept their request'),
-        );
-      case PlayerRelation.blocked:
-        final entry = hub.blockedEntryFor(player.id);
-        primary = OutlinedButton(
-          onPressed: busy || entry == null
-              ? null
-              : () => onAction(hub.unblockPlayer(entry)),
-          child: const Text('Unblock'),
-        );
-      case PlayerRelation.none:
-        primary = FilledButton(
+    // Driven only by the relationship the server sent with this result -
+    // never by the (paged) lists loaded on the Friends screen. An unknown
+    // state offers nothing but the profile.
+    final List<Widget> actions = switch (relationship.state) {
+      PlayerRelationshipState.none => [
+        FilledButton(
+          key: const Key('find-add-friend'),
           onPressed: busy
               ? null
-              : () async {
-                  final sent = await onAction(
-                    hub.sendFriendRequest(player.id, player.username),
-                  );
-                  if (sent && context.mounted) {
-                    Navigator.of(context).pop();
-                  }
-                },
-          child: busy
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Add friend'),
-        );
-    }
+              : () => onAction(hub.sendFriendRequest(player.id, name)),
+          child: const Text('Add friend'),
+        ),
+      ],
+      PlayerRelationshipState.requestSent => [
+        const OutlinedButton(onPressed: null, child: Text('Request sent')),
+        TextButton(
+          key: const Key('find-cancel-request'),
+          onPressed: busy
+              ? null
+              : () => onAction(hub.cancelRequestById(requestId!, name)),
+          child: const Text('Cancel request'),
+        ),
+      ],
+      PlayerRelationshipState.requestReceived => [
+        FilledButton(
+          key: const Key('find-accept-request'),
+          onPressed: busy
+              ? null
+              : () => onAction(hub.acceptRequestById(requestId!, name)),
+          child: const Text('Accept their request'),
+        ),
+      ],
+      PlayerRelationshipState.friend => [
+        const OutlinedButton(onPressed: null, child: Text('Already friends')),
+      ],
+      PlayerRelationshipState.blockedByYou => [
+        OutlinedButton(
+          key: const Key('find-unblock'),
+          onPressed: busy
+              ? null
+              : () => onAction(hub.unblockById(player.id, name)),
+          child: const Text('Unblock'),
+        ),
+      ],
+      PlayerRelationshipState.self ||
+      PlayerRelationshipState.unknown => const [],
+    };
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -1095,7 +1001,13 @@ class _FoundPlayerCard extends StatelessWidget {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.xs,
             children: [
-              primary,
+              ...actions,
+              if (busy)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               TextButton(
                 onPressed: () => onOpenProfile(player.id),
                 child: const Text('View profile'),

@@ -660,7 +660,7 @@ void main() {
       expect(harness.social.callsTo('lookup'), 1);
     });
 
-    test('relationTo reflects the loaded lists', () async {
+    test('a lookup carries the server relationship and request id', () async {
       final harness = _harness();
       harness.social.friends.add(buildFriend());
       harness.social.incoming.add(
@@ -673,16 +673,111 @@ void main() {
           playerId: _alan.id,
         ),
       );
-      harness.social.blocks.add(buildBlocked(userId: 'blocked-1'));
       final hub = _started(harness);
       await hub.start();
 
-      expect(hub.relationTo(opponentId), PlayerRelation.friend);
-      expect(hub.relationTo(_grace.id), PlayerRelation.requestReceived);
-      expect(hub.relationTo(_alan.id), PlayerRelation.requestSent);
-      expect(hub.relationTo('blocked-1'), PlayerRelation.blocked);
-      expect(hub.relationTo('someone-else'), PlayerRelation.none);
+      Future<PlayerRelationship> of(String username) async =>
+          ((await hub.lookup(username)) as LookupFound).player.relationship;
+
+      expect(
+        await of('ada_l'),
+        const PlayerRelationship(PlayerRelationshipState.friend),
+      );
+      expect(
+        await of('grace_h'),
+        const PlayerRelationship(
+          PlayerRelationshipState.requestReceived,
+          requestId: 'in-1',
+        ),
+      );
+      expect(
+        await of('alan_t'),
+        const PlayerRelationship(
+          PlayerRelationshipState.requestSent,
+          requestId: 'out-1',
+        ),
+      );
     });
+
+    test(
+      'the relationship comes from the server, not the loaded pages (more than one page)',
+      () async {
+        // Page size 2, and ada's request and block are on later pages: the
+        // loaded lists cannot know about them, the lookup still does.
+        final harness = _harness(pageSize: 2);
+        for (var i = 0; i < 4; i++) {
+          harness.social.incoming.add(
+            buildRequest(id: 'filler-$i', playerId: 'filler-$i'),
+          );
+        }
+        harness.social.incoming.add(buildRequest(id: 'in-ada'));
+        final hub = _started(harness);
+        await hub.start();
+        expect(
+          _items(hub.incoming).map((r) => r.id),
+          isNot(contains('in-ada')),
+        );
+
+        final found = (await hub.lookup('ada_l')) as LookupFound;
+        expect(
+          found.player.relationship,
+          const PlayerRelationship(
+            PlayerRelationshipState.requestReceived,
+            requestId: 'in-ada',
+          ),
+        );
+
+        // And it can be accepted by that id, off-page.
+        _success(await hub.acceptRequestById('in-ada', 'Ada Lovelace'));
+        expect(harness.social.log, contains('accept:in-ada'));
+        expect(_items(hub.friends).map((f) => f.userId), [opponentId]);
+      },
+    );
+
+    test('unblockById needs no entry from the loaded blocked list', () async {
+      final harness = _harness(pageSize: 1);
+      harness.social.blocks
+        ..add(buildBlocked(userId: thirdPlayerId, username: 'alan_t'))
+        ..add(buildBlocked());
+      final hub = _started(harness);
+      await hub.start();
+      expect(_items(hub.blocked).map((b) => b.userId), [thirdPlayerId]);
+
+      final result = _success(await hub.unblockById(opponentId, 'ada_l'));
+
+      expect(harness.social.log, contains('unblock:$opponentId'));
+      expect(result.message, contains('ada_l is unblocked'));
+      expect(harness.social.blocks.map((b) => b.userId), [thirdPlayerId]);
+    });
+
+    test('cancelRequestById cancels by the server request id', () async {
+      final harness = _harness();
+      harness.social.outgoing.add(
+        buildRequest(id: 'out-9', direction: FriendRequestDirection.outgoing),
+      );
+      final hub = _started(harness);
+      await hub.start();
+
+      final result = _success(await hub.cancelRequestById('out-9', 'ada_l'));
+
+      expect(harness.social.log, contains('cancel:out-9'));
+      expect(result.message, 'Request to ada_l cancelled.');
+      expect(_items(hub.outgoing), isEmpty);
+    });
+
+    test(
+      'a stale request id is refused by the server and the list reconciled',
+      () async {
+        final harness = _harness();
+        final hub = _started(harness);
+        await hub.start();
+
+        final failure = _failure(await hub.acceptRequestById('gone', 'ada_l'));
+
+        expect(failure.message, 'This friend request is no longer pending');
+        expect(harness.social.callsTo('incoming'), 2); // load, then reconcile
+      },
+    );
   });
 
   group('challenging a friend', () {
@@ -823,7 +918,7 @@ void main() {
         await hub.blockPlayer(opponentId, 'Ada Lovelace');
 
         expect(_items(hub.friends), isEmpty);
-        expect(hub.relationTo(opponentId), PlayerRelation.blocked);
+        expect(_items(hub.blocked).map((b) => b.userId), [opponentId]);
       },
     );
   });

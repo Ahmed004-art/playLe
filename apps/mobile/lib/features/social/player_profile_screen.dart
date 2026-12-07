@@ -3,8 +3,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/auth_state.dart';
+import '../../core/games/game_models.dart';
+import '../../core/games/games_repository.dart';
 import '../../core/social/player_profile_controller.dart';
 import '../../core/social/player_profile_state.dart';
+import '../../core/social/social_actions.dart';
 import '../../core/social/social_models.dart';
 import '../../core/social/social_repository.dart';
 import '../../core/reports/report_player_sheet.dart';
@@ -16,6 +19,7 @@ import '../../core/widgets/error_retry_view.dart';
 import '../../core/widgets/loading_view.dart';
 import '../../core/widgets/player_avatar.dart';
 import '../../core/widgets/surface_card.dart';
+import 'social_action_ui.dart';
 
 /// A player's public profile: who they are and their win/draw/loss record
 /// from completed matches (Phase 12, `GET /users/:id/profile`). Used for the
@@ -25,6 +29,17 @@ import '../../core/widgets/surface_card.dart';
 /// email, phone, date of birth, wallet, stake or transaction data is ever
 /// requested or displayed, and there is no avatar image (the API has none), so
 /// the player's initials are shown instead.
+///
+/// **Relationship actions (Phase 14.7 - ADR-037).** On someone else's profile
+/// the screen offers what fits the relationship the server reported:
+/// - **None:** Add friend, Block.
+/// - **Request sent:** Cancel request, Block.
+/// - **Request received:** Accept, Decline, Block.
+/// - **Friends:** Challenge, Remove friend, Block.
+/// - **Blocked by you:** Unblock.
+/// - **Your own profile, or a state this app does not know:** nothing.
+/// Remove and Block ask first, with the same dialogs as the Friends screen.
+/// Only one action runs at a time, and the profile is re-fetched after each.
 ///
 /// The screen owns its [PlayerProfileController]: created once in
 /// [initState], replaced only if [userId] changes, disposed with the screen.
@@ -36,10 +51,17 @@ class PlayerProfileScreen extends StatefulWidget {
     required this.repository,
     required this.authController,
     this.reportRepository,
+    this.gamesRepository,
+    this.createChallenge,
   });
 
   final String userId;
   final SocialRepository repository;
+
+  /// The free-play challenge flow (Phase 14.7): with both given, a friend's
+  /// profile offers Challenge, exactly as the Friends tab does.
+  final GamesRepository? gamesRepository;
+  final CreateChallenge? createChallenge;
 
   /// Phase 14.5 (ADR-035): when given, someone else's loaded profile offers
   /// "Report player". Never shown on the player's own profile.
@@ -64,7 +86,12 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   }
 
   PlayerProfileController _createController() {
-    return PlayerProfileController(widget.repository, userId: widget.userId);
+    return PlayerProfileController(
+      widget.repository,
+      userId: widget.userId,
+      gamesRepository: widget.gamesRepository,
+      createChallenge: widget.createChallenge,
+    );
   }
 
   @override
@@ -82,6 +109,66 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  /// Runs one relationship action and tells the player what the server said.
+  Future<void> _run(
+    Future<SocialActionResult> action, {
+    GameInfo? challengedGame,
+  }) async {
+    final result = await action;
+    if (!mounted) {
+      return;
+    }
+    showSocialActionResult(
+      context,
+      result,
+      onSignIn: widget.authController.logout,
+      challengedGame: challengedGame,
+    );
+  }
+
+  Future<void> _removeFriend(PlayerProfile profile) async {
+    if (await confirmRemoveFriend(context, profile.displayLabel) && mounted) {
+      await _run(_controller.removeFriend());
+    }
+  }
+
+  Future<void> _block(PlayerProfile profile) async {
+    if (await confirmBlockPlayer(context, profile.displayLabel) && mounted) {
+      await _run(_controller.blockPlayer());
+    }
+  }
+
+  Future<void> _challenge(PlayerProfile profile) async {
+    final game = await pickChallengeGame(
+      context,
+      playerName: profile.displayLabel,
+      loadGames: _controller.loadChallengeGamesForPicker,
+    );
+    if (game == null || !mounted) {
+      return;
+    }
+    await _run(_controller.challenge(game), challengedGame: game);
+  }
+
+  Widget? _actionsFor(PlayerProfile profile, bool isOwn) {
+    if (isOwn) {
+      return null;
+    }
+    final c = _controller;
+    return RelationshipActions(
+      relationship: profile.relationship,
+      busy: c.isActing,
+      onAddFriend: () => _run(c.sendFriendRequest()),
+      onCancelRequest: () => _run(c.cancelFriendRequest()),
+      onAccept: () => _run(c.acceptFriendRequest()),
+      onDecline: () => _run(c.declineFriendRequest()),
+      onRemove: () => _removeFriend(profile),
+      onBlock: () => _block(profile),
+      onUnblock: () => _run(c.unblockPlayer()),
+      onChallenge: c.canChallenge ? () => _challenge(profile) : null,
+    );
   }
 
   @override
@@ -127,6 +214,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
               PlayerProfileLoaded(profile: final profile) => _ProfileContent(
                 profile: profile,
                 isOwn: isOwn,
+                actions: _actionsFor(profile, isOwn),
               ),
               PlayerProfileNotFound() => _ProfileMessage(
                 icon: Icons.person_off_outlined,
@@ -210,19 +298,31 @@ class _ProfileMessage extends StatelessWidget {
 }
 
 class _ProfileContent extends StatelessWidget {
-  const _ProfileContent({required this.profile, required this.isOwn});
+  const _ProfileContent({
+    required this.profile,
+    required this.isOwn,
+    required this.actions,
+  });
 
   final PlayerProfile profile;
   final bool isOwn;
 
+  /// The relationship actions, or `null` on the player's own profile.
+  final Widget? actions;
+
   @override
   Widget build(BuildContext context) {
+    final actions = this.actions;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _ProfileHeader(profile: profile, isOwn: isOwn),
+          if (actions != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            actions,
+          ],
           const SizedBox(height: AppSpacing.lg),
           _RecordCard(profile: profile),
           const SizedBox(height: AppSpacing.lg),
@@ -478,6 +578,167 @@ class _StatTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The relationship action area on someone else's profile (Phase 14.7). It
+/// shows only what fits [relationship], exactly as the server reported it;
+/// for the player's own profile or a state the app does not recognise it
+/// shows nothing at all. While an action runs ([busy]) every button is
+/// disabled, so a second action cannot start.
+class RelationshipActions extends StatelessWidget {
+  const RelationshipActions({
+    super.key,
+    required this.relationship,
+    required this.busy,
+    required this.onAddFriend,
+    required this.onCancelRequest,
+    required this.onAccept,
+    required this.onDecline,
+    required this.onRemove,
+    required this.onBlock,
+    required this.onUnblock,
+    required this.onChallenge,
+  });
+
+  final PlayerRelationship relationship;
+  final bool busy;
+  final VoidCallback onAddFriend;
+  final VoidCallback onCancelRequest;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+  final VoidCallback onRemove;
+  final VoidCallback onBlock;
+  final VoidCallback onUnblock;
+
+  /// `null` when this screen has no challenge flow.
+  final VoidCallback? onChallenge;
+
+  @override
+  Widget build(BuildContext context) {
+    VoidCallback? enabled(VoidCallback? action) => busy ? null : action;
+
+    final block = OutlinedButton.icon(
+      key: const Key('profile-block'),
+      onPressed: enabled(onBlock),
+      icon: const Icon(Icons.block),
+      label: const Text('Block'),
+    );
+
+    final (String? status, List<Widget> buttons) = switch (relationship.state) {
+      PlayerRelationshipState.none => (
+        null,
+        [
+          FilledButton.icon(
+            key: const Key('profile-add-friend'),
+            onPressed: enabled(onAddFriend),
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Add friend'),
+          ),
+          block,
+        ],
+      ),
+      PlayerRelationshipState.requestSent => (
+        'Request sent',
+        [
+          OutlinedButton(
+            key: const Key('profile-cancel-request'),
+            onPressed: enabled(onCancelRequest),
+            child: const Text('Cancel request'),
+          ),
+          block,
+        ],
+      ),
+      PlayerRelationshipState.requestReceived => (
+        'Wants to be your friend',
+        [
+          FilledButton(
+            key: const Key('profile-accept-request'),
+            onPressed: enabled(onAccept),
+            child: const Text('Accept'),
+          ),
+          OutlinedButton(
+            key: const Key('profile-decline-request'),
+            onPressed: enabled(onDecline),
+            child: const Text('Decline'),
+          ),
+          block,
+        ],
+      ),
+      PlayerRelationshipState.friend => (
+        'Friends',
+        [
+          if (onChallenge != null)
+            FilledButton.icon(
+              key: const Key('profile-challenge'),
+              onPressed: enabled(onChallenge),
+              icon: const Icon(Icons.sports_esports),
+              label: const Text('Challenge'),
+            ),
+          OutlinedButton(
+            key: const Key('profile-remove-friend'),
+            onPressed: enabled(onRemove),
+            child: const Text('Remove friend'),
+          ),
+          block,
+        ],
+      ),
+      PlayerRelationshipState.blockedByYou => (
+        'You blocked this player',
+        [
+          OutlinedButton(
+            key: const Key('profile-unblock'),
+            onPressed: enabled(onUnblock),
+            child: const Text('Unblock'),
+          ),
+        ],
+      ),
+      PlayerRelationshipState.self ||
+      PlayerRelationshipState.unknown => (null, const <Widget>[]),
+    };
+
+    if (buttons.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return SurfaceCard(
+      key: const Key('profile-actions'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (status != null || busy)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Row(
+                children: [
+                  if (status != null)
+                    Expanded(
+                      child: Text(
+                        status,
+                        key: const Key('profile-relationship-status'),
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  if (busy)
+                    const SizedBox(
+                      key: Key('profile-action-busy'),
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+            ),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: buttons,
+          ),
+        ],
       ),
     );
   }

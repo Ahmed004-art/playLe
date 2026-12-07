@@ -19,6 +19,7 @@ PlayerProfile buildProfile({
   int wins = 6,
   int losses = 3,
   int draws = 1,
+  PlayerRelationship relationship = PlayerRelationship.unknown,
 }) {
   return PlayerProfile(
     id: id,
@@ -28,6 +29,21 @@ PlayerProfile buildProfile({
     wins: wins,
     losses: losses,
     draws: draws,
+    relationship: relationship,
+  );
+}
+
+PlayerProfile _withRelationship(PlayerProfile p, PlayerRelationship r) {
+  return PlayerProfile(
+    id: p.id,
+    username: p.username,
+    displayName: p.displayName,
+    avatarKey: p.avatarKey,
+    gamesPlayed: p.gamesPlayed,
+    wins: p.wins,
+    losses: p.losses,
+    draws: p.draws,
+    relationship: r,
   );
 }
 
@@ -135,6 +151,47 @@ class FakeSocialRepository implements SocialRepository {
   final List<String?> historyCursors = [];
   int historyCalls = 0;
 
+  /// When set, [getProfile] and [lookupPlayer] report this relationship
+  /// instead of the one worked out from the in-memory state (e.g. to send an
+  /// unknown or inconsistent one).
+  PlayerRelationship? relationshipOverride;
+
+  /// The signed-in player's relationship to [userId], worked out from this
+  /// fake's friends, requests and blocks the way the server does (Phase 14.7
+  /// - ADR-037): SELF, then BLOCKED_BY_YOU, FRIEND, a pending request, NONE.
+  PlayerRelationship relationshipFor(String userId) {
+    final override = relationshipOverride;
+    if (override != null) {
+      return override;
+    }
+    if (userId == myId) {
+      return const PlayerRelationship(PlayerRelationshipState.self);
+    }
+    if (blocks.any((b) => b.userId == userId)) {
+      return const PlayerRelationship(PlayerRelationshipState.blockedByYou);
+    }
+    if (friends.any((f) => f.userId == userId)) {
+      return const PlayerRelationship(PlayerRelationshipState.friend);
+    }
+    for (final r in incoming) {
+      if (r.player.id == userId) {
+        return PlayerRelationship(
+          PlayerRelationshipState.requestReceived,
+          requestId: r.id,
+        );
+      }
+    }
+    for (final r in outgoing) {
+      if (r.player.id == userId) {
+        return PlayerRelationship(
+          PlayerRelationshipState.requestSent,
+          requestId: r.id,
+        );
+      }
+    }
+    return const PlayerRelationship(PlayerRelationshipState.none);
+  }
+
   @override
   Future<PlayerProfile> getProfile(String userId) async {
     profileCalls++;
@@ -147,7 +204,12 @@ class FakeSocialRepository implements SocialRepository {
     if (error != null) {
       throw error;
     }
-    return profileToReturn ?? buildProfile(id: userId);
+    final profile = profileToReturn ?? buildProfile(id: userId);
+    // A scripted profile that names its own relationship keeps it; otherwise
+    // the "server" reports the current one.
+    return profile.relationship.state == PlayerRelationshipState.unknown
+        ? _withRelationship(profile, relationshipFor(userId))
+        : profile;
   }
 
   @override
@@ -388,7 +450,11 @@ class FakeSocialRepository implements SocialRepository {
     await _enter('lookup', username);
     for (final entry in directory.entries) {
       if (entry.value.username == username) {
-        return PlayerLookupResult(id: entry.key, username: username);
+        return PlayerLookupResult(
+          id: entry.key,
+          username: username,
+          relationship: relationshipFor(entry.key),
+        );
       }
     }
     throw const NetworkException(

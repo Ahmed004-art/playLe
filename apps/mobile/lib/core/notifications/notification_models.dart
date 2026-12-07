@@ -108,7 +108,10 @@ class AppNotification {
 
   /// Where tapping it should go, or `null`.
   String? get route => switch (kind) {
-    'FRIEND_REQUEST_RECEIVED' || 'FRIEND_REQUEST_ACCEPTED' => '/friends',
+    // Phase 14.7: a new request opens the Requests tab, where it can be
+    // answered; an accepted one opens the friend list.
+    'FRIEND_REQUEST_RECEIVED' => '/friends?tab=requests',
+    'FRIEND_REQUEST_ACCEPTED' => '/friends?tab=friends',
     'CHALLENGE_RECEIVED' when gameId != null =>
       '/games/$gameId?name=${Uri.encodeQueryComponent(prettyGameName(gameId!))}',
     'CHALLENGE_ACCEPTED' ||
