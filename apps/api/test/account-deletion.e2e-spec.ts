@@ -483,8 +483,15 @@ describe('Account deletion (e2e)', { timeout: 30000 }, () => {
       expect(missing.body.message).toBe(
         'Enter a current code from your authenticator app',
       );
-      const current = generateTotp(secret);
-      const wrong = current === '000000' ? '111111' : '000000';
+      // Verification also accepts the previous and next 30-second codes, so
+      // the wrong code must differ from all three.
+      const now = Date.now();
+      const nearby = [-1, 0, 1].map((d) =>
+        generateTotp(secret, { nowMs: now + d * 30_000 }),
+      );
+      const wrong = ['000000', '111111', '222222', '333333'].find(
+        (c) => !nearby.includes(c),
+      )!;
       await deleteOwn(a, { password: PASSWORD, mfaCode: wrong }).expect(403);
       expect(
         (await prisma.user.findUniqueOrThrow({ where: { id: a.userId } }))

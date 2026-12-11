@@ -1110,6 +1110,9 @@ PR #50. **Severity**: Low.
   row). All are invisible to other players, and a deposit is visible to
   payment reconciliation. An optional cleanup sweep could remove the social
   and session rows.
+- **A self-exclusion sent at the same moment as a deletion** is either seen
+  by the deletion (which then refuses) or lands on the already-anonymized
+  account, where it is kept. Either is acceptable: the player asked for both.
 - **Open WebSockets are not force-disconnected**, as with a suspension:
   their next heartbeat is refused.
 - **Not built:** a data export ("download my data").
