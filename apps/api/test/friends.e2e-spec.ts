@@ -1730,6 +1730,37 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
     );
 
     it(
+      'an accept whose request-row update waits past the timeout is a 429 (a non-raw statement); the request stays pending',
+      async () => {
+        const a = await registerUser('lja');
+        const b = await registerUser('ljb');
+        const req = (await send(a, b).expect(201)).body.id as string;
+        // The accept takes its locks, then claims the request row with an
+        // ordinary Prisma `updateMany` - which waits on this held row.
+        const lock = await holdTransaction(
+          prisma,
+          (tx) =>
+            tx.$executeRaw`SELECT id FROM friend_requests WHERE id = ${req} FOR UPDATE`,
+        );
+
+        const res = await whileHeld(
+          lock,
+          () => accept(b, req).then((r) => r),
+          /UPDATE "public"\."friend_requests"/,
+        );
+
+        expectBusy(res);
+        expect(
+          (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+            .status,
+        ).toBe('PENDING');
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+        await accept(b, req).expect(200);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
       'a remove kept waiting on the pair lock is a 429; the friendship stays',
       async () => {
         const a = await registerUser('lia');
