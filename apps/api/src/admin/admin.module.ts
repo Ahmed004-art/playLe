@@ -28,6 +28,8 @@ import { AdminModerationService } from './admin-moderation.service.js';
 import { AdminReportsController } from './admin-reports.controller.js';
 import { AdminReportsService } from './admin-reports.service.js';
 
+import { AccountDeletionModule } from '../account-deletion/account-deletion.module.js';
+
 @Module({
   imports: [
     AuthModule,
@@ -44,6 +46,7 @@ import { AdminReportsService } from './admin-reports.service.js';
     AuditModule,
     MatchmakingModule,
     RealtimeModule,
+    AccountDeletionModule,
   ],
   controllers: [
     AdminFinanceController,

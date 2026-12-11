@@ -24,6 +24,7 @@ function fakeUser(overrides: Partial<User> = {}): User {
     emailVerifiedAt: null,
     phoneVerifiedAt: null,
     lastLoginAt: null,
+    deletedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

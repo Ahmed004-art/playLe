@@ -51,6 +51,25 @@ export class MfaService {
   }
 
   /**
+   * Whether [code] is a current TOTP code for [userId]'s confirmed MFA
+   * credential (ADR-038: confirming an account deletion). False when MFA is
+   * not enabled. Does not consume recovery codes and records nothing.
+   */
+  async verifyCurrentCode(userId: string, code: string): Promise<boolean> {
+    const credential = await this.prisma.mfaTotpCredential.findUnique({
+      where: { userId },
+    });
+    if (!credential?.confirmedAt || credential.disabledAt) {
+      return false;
+    }
+    const secret = decryptSecret(
+      credential.secretEncrypted,
+      this.encryptionKey,
+    );
+    return verifyTotp(secret, code.trim());
+  }
+
+  /**
    * Starts (or resumes) enrollment. Resuming an already-started-but-
    * unconfirmed enrollment returns the *same* secret (so refreshing an
    * enrollment screen doesn't invalidate a code the user already

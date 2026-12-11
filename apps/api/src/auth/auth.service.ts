@@ -72,6 +72,17 @@ export class AuthService {
     let user: User;
     try {
       user = await this.prisma.$transaction(async (tx) => {
+        // A deleted account's username is retired for good (ADR-038), so
+        // nobody can register it and pass themselves off as that player.
+        // Same answer as a name that is taken.
+        const retired = await tx.retiredUsername.findUnique({
+          where: { username: dto.username },
+        });
+        if (retired) {
+          throw new ConflictException(
+            'An account with this username already exists',
+          );
+        }
         const created = await tx.user.create({
           data: {
             email,
@@ -86,6 +97,18 @@ export class AuthService {
         // register — see docs/decisions/ADR-012-financial-architecture.md.
         // No code elsewhere needs to handle a "wallet doesn't exist yet".
         await tx.wallet.create({ data: { userId: created.id } });
+        // Checked again after the insert: a deletion that retired this name
+        // and freed it while we were inserting committed before the insert
+        // finished, and this statement sees it (READ COMMITTED). Rolls back.
+        if (
+          await tx.retiredUsername.findUnique({
+            where: { username: dto.username },
+          })
+        ) {
+          throw new ConflictException(
+            'An account with this username already exists',
+          );
+        }
         return created;
       });
     } catch (error) {

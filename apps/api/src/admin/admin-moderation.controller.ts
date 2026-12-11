@@ -30,6 +30,7 @@ import {
   AdminModerationService,
   type RequestOrigin,
 } from './admin-moderation.service.js';
+import { AccountDeletionService } from '../account-deletion/account-deletion.service.js';
 import {
   AdminAuditLogEntryDto,
   AdminAuditLogQueryDto,
@@ -80,7 +81,10 @@ function originOf(req: Request): RequestOrigin {
 @Roles('ADMIN')
 @ApiBearerAuth()
 export class AdminUsersController {
-  constructor(private readonly moderation: AdminModerationService) {}
+  constructor(
+    private readonly moderation: AdminModerationService,
+    private readonly deletion: AccountDeletionService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Search users by name, email, phone or id.' })
@@ -122,6 +126,35 @@ export class AdminUsersController {
     @Req() req: Request,
   ): Promise<AdminUserDetailDto> {
     return this.moderation.suspendUser(admin, id, dto.reason, originOf(req));
+  }
+
+  @Post(':id/delete')
+  @Throttle(ADMIN_MUTATION_THROTTLE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      "Delete a player's account on their request (ADR-038): personal data is " +
+      'erased or replaced and the account is closed for good; financial and ' +
+      'match records are kept. Refused while the player has a balance, a ' +
+      'deposit or withdrawal in progress, or an open match, stake or dispute.',
+  })
+  @ApiResponse({ status: 200, type: AdminUserDetailDto })
+  @ApiResponse({
+    status: 403,
+    description: 'Your own account, an admin, or the system account.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Already deleted, or something must be resolved first.',
+  })
+  async delete(
+    @CurrentUser() admin: User,
+    @Param('id', UserIdPipe) id: string,
+    @Body() dto: ModerationReasonDto,
+    @Req() req: Request,
+  ): Promise<AdminUserDetailDto> {
+    await this.deletion.deleteByAdmin(admin, id, dto.reason, originOf(req));
+    return this.moderation.getUserDetail(admin.id, id);
   }
 
   @Post(':id/reinstate')

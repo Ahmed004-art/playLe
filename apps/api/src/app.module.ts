@@ -38,6 +38,7 @@ import { FriendsModule } from './friends/friends.module.js';
 import { InboxModule } from './inbox/inbox.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { MatchChatModule } from './match-chat/match-chat.module.js';
+import { AccountDeletionModule } from './account-deletion/account-deletion.module.js';
 import { optInThrottleSkipIf } from './common/opt-in-throttle.js';
 import { socialThrottleSkipIf } from './common/social-throttle.js';
 
@@ -150,6 +151,7 @@ import { socialThrottleSkipIf } from './common/social-throttle.js';
     InboxModule,
     ReportsModule,
     MatchChatModule,
+    AccountDeletionModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

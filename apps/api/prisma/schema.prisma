@@ -31,6 +31,10 @@ enum UserStatus {
   ACTIVE
   SUSPENDED
   DISABLED
+  /// Phase 15 (ADR-038): the account was deleted at the player's request.
+  /// The row is kept - financial, match and audit records point to it - but
+  /// its personal data is erased or replaced and it can never sign in again.
+  DELETED
 }
 
 /// Core identity record. One row per account. Never return `passwordHash`
@@ -57,6 +61,8 @@ model User {
   emailVerifiedAt DateTime?
   phoneVerifiedAt DateTime?
   lastLoginAt     DateTime?
+  /// ADR-038: when the account was deleted (status DELETED); null otherwise.
+  deletedAt       DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1241,6 +1247,10 @@ enum AdminAuditAction {
   REPORT_REVIEWED
   REPORT_DISMISSED
   REPORT_ACTIONED
+  /// ADR-038: an account was deleted (anonymized and closed). `targetId` is
+  /// the account; `adminId` is the admin who acted, or the player themselves
+  /// for a self-service deletion; `detail` holds the reason.
+  USER_DELETED
 }
 
 /// Append-only audit trail for admin-session and account-security
@@ -1410,4 +1420,13 @@ model MatchChatMessage {
   @@index([matchId, createdAt])
   @@index([matchId, senderId, createdAt])
   @@map("match_chat_messages")
+}
+
+/// ADR-038: usernames of deleted accounts. They can never be registered
+/// again, so nobody can take over a deleted player's name.
+model RetiredUsername {
+  username  String   @id
+  retiredAt DateTime @default(now())
+
+  @@map("retired_usernames")
 }

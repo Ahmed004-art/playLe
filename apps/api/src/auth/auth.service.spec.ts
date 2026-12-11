@@ -30,6 +30,7 @@ function fakeUser(overrides: Partial<User> = {}): User {
     emailVerifiedAt: null,
     phoneVerifiedAt: null,
     lastLoginAt: null,
+    deletedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -44,6 +45,9 @@ describe('AuthService', () => {
     };
     wallet: {
       create: ReturnType<typeof vi.fn>;
+    };
+    retiredUsername: {
+      findUnique: ReturnType<typeof vi.fn>;
     };
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -69,6 +73,7 @@ describe('AuthService', () => {
     prisma = {
       user: { create: vi.fn(), update: vi.fn() },
       wallet: { create: vi.fn() },
+      retiredUsername: { findUnique: vi.fn(() => Promise.resolve(null)) },
       // `register()` wraps user+wallet creation in `$transaction`; the
       // fake just runs the callback against the same mocked `prisma`
       // object, since the asserted calls (`prisma.user.create(...)`)
@@ -127,6 +132,25 @@ describe('AuthService', () => {
       );
       expect(result.user).toBe(created);
       expect(result.accessToken).toBe('access');
+    });
+
+    it('refuses a username retired by a deletion that committed during the insert (rolls back)', async () => {
+      prisma.user.create.mockResolvedValue(fakeUser());
+      // Free when first checked; retired by the time the insert finished.
+      prisma.retiredUsername.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ username: 'playerone' });
+
+      await expect(
+        service.register({
+          email: 'player@example.com',
+          username: 'playerone',
+          password: 'Passw0rd1',
+          dateOfBirth: '2000-01-01',
+        }),
+      ).rejects.toThrow('An account with this username already exists');
+      expect(prisma.retiredUsername.findUnique).toHaveBeenCalledTimes(2);
+      expect(tokenService.issueTokenPair).not.toHaveBeenCalled();
     });
 
     it('rejects a date of birth under the minimum age', async () => {

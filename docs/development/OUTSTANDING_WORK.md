@@ -1096,3 +1096,25 @@ was accepted as is. None of these is scheduled. **Severity**: Informational.
 - **Not verified on a physical device**, like the rest of Phase 14.
 
 **Owner**: project owner.
+
+### 50. Account deletion: retention decisions and accepted residuals (Phase 15, ADR-038)
+**Status**: Open, non-blocking. Recorded from the independent review of
+PR #50. **Severity**: Low.
+- **Waiting on the lawyer:** the date of birth and past withdrawals' payout
+  details (`withdrawals.destinationDetails`) are kept on a deleted account
+  until the legal retention period is known. Retired usernames are kept
+  too, by design. Revisit all three when the lawyer answers.
+- **In-flight requests (accepted residual):** a request already past
+  authentication when the deletion commits can still write afterwards (a
+  deposit row, a friend request, a block, a notification or a refresh-token
+  row). All are invisible to other players, and a deposit is visible to
+  payment reconciliation. An optional cleanup sweep could remove the social
+  and session rows.
+- **A self-exclusion sent at the same moment as a deletion** is either seen
+  by the deletion (which then refuses) or lands on the already-anonymized
+  account, where it is kept. Either is acceptable: the player asked for both.
+- **Open WebSockets are not force-disconnected**, as with a suspension:
+  their next heartbeat is refused.
+- **Not built:** a data export ("download my data").
+
+**Owner**: project owner (retention), engineering (sweep).
