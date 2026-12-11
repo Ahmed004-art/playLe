@@ -9,7 +9,8 @@ export interface AdminAuditMeta {
   userAgent?: string;
   /**
    * Phase 14.2 (ADR-032): what the action was taken on. `REPORT` (a player
-   * report id) since Phase 14.5 (ADR-035).
+   * report id) since Phase 14.5 (ADR-035). `USER` also for account deletion
+   * (ADR-038).
    */
   targetType?: 'USER' | 'GAME' | 'REPORT';
   targetId?: string;

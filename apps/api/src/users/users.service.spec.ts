@@ -21,6 +21,7 @@ describe('UsersService.toSafeUser', () => {
       emailVerifiedAt: null,
       phoneVerifiedAt: null,
       lastLoginAt: null,
+      deletedAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

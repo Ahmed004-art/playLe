@@ -30,6 +30,7 @@ function fakeUser(overrides: Partial<User> = {}): User {
     emailVerifiedAt: null,
     phoneVerifiedAt: null,
     lastLoginAt: null,
+    deletedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -44,6 +45,9 @@ describe('AuthService', () => {
     };
     wallet: {
       create: ReturnType<typeof vi.fn>;
+    };
+    retiredUsername: {
+      findUnique: ReturnType<typeof vi.fn>;
     };
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -69,6 +73,7 @@ describe('AuthService', () => {
     prisma = {
       user: { create: vi.fn(), update: vi.fn() },
       wallet: { create: vi.fn() },
+      retiredUsername: { findUnique: vi.fn(() => Promise.resolve(null)) },
       // `register()` wraps user+wallet creation in `$transaction`; the
       // fake just runs the callback against the same mocked `prisma`
       // object, since the asserted calls (`prisma.user.create(...)`)

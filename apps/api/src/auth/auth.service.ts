@@ -72,6 +72,17 @@ export class AuthService {
     let user: User;
     try {
       user = await this.prisma.$transaction(async (tx) => {
+        // A deleted account's username is retired for good (ADR-038), so
+        // nobody can register it and pass themselves off as that player.
+        // Same answer as a name that is taken.
+        const retired = await tx.retiredUsername.findUnique({
+          where: { username: dto.username },
+        });
+        if (retired) {
+          throw new ConflictException(
+            'An account with this username already exists',
+          );
+        }
         const created = await tx.user.create({
           data: {
             email,
