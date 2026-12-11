@@ -593,7 +593,9 @@ describe('Wallet / Deposits / Withdrawals (e2e)', () => {
           competing = deliver(losing.eventType);
           // The competing event has read PENDING and is now waiting on the
           // deposit row the open completion holds.
-          const blocked = await waitForBackendBlockedBy(prisma, completionPid);
+          const blocked = await waitForBackendBlockedBy(prisma, completionPid, {
+            query: /UPDATE "public"\."deposits"/,
+          });
           expect(blocked.every((b) => b.wait_event_type === 'Lock')).toBe(true);
           expect(
             blocked.some((b) => /UPDATE "public"\."deposits"/.test(b.query)),

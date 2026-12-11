@@ -108,6 +108,12 @@ export interface BlockedBackend {
  * checks flaky (Phase 14.7). The wait event is still returned, not assumed:
  * callers keep asserting it is `'Lock'`, so a backend waiting on anything
  * else still fails them.
+ *
+ * Pass `{ query }` when the caller checks which statement is waiting.
+ * `pg_stat_activity.query` can briefly still show the backend's previous
+ * statement, so the helper keeps polling until a blocked backend's query
+ * matches, then returns only the matching rows. Use a regex without the
+ * `g` or `y` flag (`test` on those is stateful).
  */
 export async function waitForBackendBlockedBy(
   prisma: PrismaService,
@@ -131,7 +137,7 @@ export async function waitForBackendBlockedBy(
       // a backend already waiting can briefly still show its previous
       // statement (seen in CI: the `set_config('lock_timeout', ...)` that
       // precedes the advisory lock). With [query], keep polling until the
-      // waiting statement is the expected one, and return those rows first.
+      // waiting statement is the expected one, and return only those rows.
       const matching = rows.filter((r) => query.test(r.query));
       if (matching.length > 0) {
         return matching;

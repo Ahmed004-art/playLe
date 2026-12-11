@@ -727,6 +727,7 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
           const [acceptBackend] = await waitForBackendBlockedBy(
             prisma,
             rowLock.pid,
+            { query: /UPDATE "public"\."friend_requests"/ },
           );
           expect(acceptBackend.wait_event_type).toBe('Lock');
           expect(acceptBackend.query).toMatch(
@@ -742,6 +743,7 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
           const [suspensionBackend] = await waitForBackendBlockedBy(
             prisma,
             acceptBackend.pid,
+            { query: /UPDATE "public"\."users"/ },
           );
           expect(suspensionBackend.wait_event_type).toBe('Lock');
           expect(suspensionBackend.query).toMatch(/UPDATE "public"\."users"/);
