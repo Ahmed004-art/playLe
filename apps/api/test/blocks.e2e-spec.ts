@@ -410,7 +410,9 @@ describe('Blocking (e2e)', () => {
         // Released even if an assertion fails, so the held transaction
         // never outlives the test (and stalls `afterAll`).
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+            query: /pg_advisory_xact_lock/,
+          });
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
         } finally {
@@ -498,7 +500,9 @@ describe('Blocking (e2e)', () => {
     ): Promise<request.Response> {
       const pending = action();
       try {
-        const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+        const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+          query: /pg_advisory_xact_lock/,
+        });
         expect(blocked[0].wait_event_type).toBe('Lock');
         expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
         return await pending;

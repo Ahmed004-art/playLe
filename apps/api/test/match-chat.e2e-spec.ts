@@ -888,7 +888,9 @@ describe('Match quick chat (e2e)', () => {
         const pending = send(x, matchId).then((r) => r);
         let res!: request.Response;
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+            query: /pg_advisory_xact_lock/,
+          });
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
           res = await pending;
@@ -913,7 +915,9 @@ describe('Match quick chat (e2e)', () => {
         const pending = send(x, matchId).then((r) => r);
         let res!: request.Response;
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+            query: /FOR SHARE/,
+          });
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/FOR SHARE/);
           res = await pending;

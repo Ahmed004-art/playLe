@@ -928,7 +928,9 @@ describe('Player reports (e2e)', { timeout: 30000 }, () => {
         }).then((r) => r);
         let res!: request.Response;
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+            query: /INSERT INTO "public"\."player_reports"/,
+          });
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(
             /INSERT INTO "public"\."player_reports"/,
@@ -971,7 +973,9 @@ describe('Player reports (e2e)', { timeout: 30000 }, () => {
         }).then((r) => r);
         let res!: request.Response;
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+            query: /pg_advisory_xact_lock/,
+          });
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
           // Still held: the request can only finish by timing out.

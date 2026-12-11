@@ -605,7 +605,13 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
         const pending = accept(b, req).then((r) => r);
         // Released even if an assertion fails.
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+          const blocked = await waitForBackendBlockedBy(
+            prisma,
+            suspension.pid,
+            {
+              query: /FOR SHARE/,
+            },
+          );
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/FOR SHARE/);
         } finally {
@@ -635,7 +641,13 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
 
         const pending = send(b, a).then((r) => r);
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+          const blocked = await waitForBackendBlockedBy(
+            prisma,
+            suspension.pid,
+            {
+              query: /FOR SHARE/,
+            },
+          );
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/FOR SHARE/);
         } finally {
@@ -666,7 +678,13 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
         // suspension is uncommitted); the locked re-check must wait for it.
         const pending = send(a, b).then((r) => r);
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, suspension.pid);
+          const blocked = await waitForBackendBlockedBy(
+            prisma,
+            suspension.pid,
+            {
+              query: /FOR SHARE/,
+            },
+          );
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/FOR SHARE/);
         } finally {
@@ -1215,7 +1233,9 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
         // Released even if an assertion fails, so the held transaction
         // never outlives the test (and stalls `afterAll`).
         try {
-          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+            query: /pg_advisory_xact_lock/,
+          });
           expect(blocked[0].wait_event_type).toBe('Lock');
           expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
         } finally {
@@ -1637,7 +1657,9 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
     ): Promise<request.Response> {
       const pending = action();
       try {
-        const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+        const blocked = await waitForBackendBlockedBy(prisma, lock.pid, {
+          query: query,
+        });
         expect(blocked[0].wait_event_type).toBe('Lock');
         expect(blocked[0].query).toMatch(query);
         return await pending;

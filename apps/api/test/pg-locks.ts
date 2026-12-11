@@ -112,19 +112,36 @@ export interface BlockedBackend {
 export async function waitForBackendBlockedBy(
   prisma: PrismaService,
   blockerPid: number,
-  timeoutMs = 5000,
+  options: number | { timeoutMs?: number; query?: RegExp } = {},
 ): Promise<BlockedBackend[]> {
+  const { timeoutMs = 5000, query } =
+    typeof options === 'number' ? { timeoutMs: options } : options;
   const deadline = Date.now() + timeoutMs;
+  let last: BlockedBackend[] = [];
   while (Date.now() <= deadline) {
     const rows = await prisma.$queryRaw<BlockedBackend[]>`
       SELECT pid, wait_event_type, query FROM pg_stat_activity
       WHERE ${blockerPid}::int = ANY(pg_blocking_pids(pid))`;
+    last = rows;
     if (rows.length > 0 && rows.every((r) => r.wait_event_type !== null)) {
-      return rows;
+      if (!query) {
+        return rows;
+      }
+      // `pg_stat_activity.query` is published apart from the lock table too:
+      // a backend already waiting can briefly still show its previous
+      // statement (seen in CI: the `set_config('lock_timeout', ...)` that
+      // precedes the advisory lock). With [query], keep polling until the
+      // waiting statement is the expected one, and return those rows first.
+      const matching = rows.filter((r) => query.test(r.query));
+      if (matching.length > 0) {
+        return matching;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(
-    `No backend became blocked by pid ${blockerPid} within ${timeoutMs}ms`,
+    `No backend became blocked by pid ${blockerPid}` +
+      (query ? ` on a statement matching ${String(query)}` : '') +
+      ` within ${timeoutMs}ms (last seen: ${JSON.stringify(last)})`,
   );
 }
