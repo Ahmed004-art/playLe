@@ -97,6 +97,18 @@ export class AuthService {
         // register — see docs/decisions/ADR-012-financial-architecture.md.
         // No code elsewhere needs to handle a "wallet doesn't exist yet".
         await tx.wallet.create({ data: { userId: created.id } });
+        // Checked again after the insert: a deletion that retired this name
+        // and freed it while we were inserting committed before the insert
+        // finished, and this statement sees it (READ COMMITTED). Rolls back.
+        if (
+          await tx.retiredUsername.findUnique({
+            where: { username: dto.username },
+          })
+        ) {
+          throw new ConflictException(
+            'An account with this username already exists',
+          );
+        }
         return created;
       });
     } catch (error) {

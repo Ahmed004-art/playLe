@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { User } from '@prisma/client';
 import { AccountDeletionService } from './account-deletion.service.js';
 
@@ -30,6 +31,7 @@ interface Counts {
   matches?: number;
   stakes?: number;
   disputes?: number;
+  restrictions?: number;
 }
 
 function build(
@@ -39,6 +41,7 @@ function build(
     mfaEnrolled?: boolean;
     mfaOk?: boolean;
     row?: { role: string; status: string } | null;
+    transactionError?: Error;
   } = {},
 ) {
   const counts = options.counts ?? {};
@@ -61,6 +64,9 @@ function build(
       count: vi.fn(() => Promise.resolve(counts.stakes ?? 0)),
     },
     dispute: { count: vi.fn(() => Promise.resolve(counts.disputes ?? 0)) },
+    responsibleGamingRestriction: {
+      count: vi.fn(() => Promise.resolve(counts.restrictions ?? 0)),
+    },
   };
   const row =
     options.row === undefined
@@ -86,7 +92,7 @@ function build(
         row ? [{ id: USER_ID, username: 'ada_l', ...row }] : [],
       );
     }),
-    retiredUsername: { create: recorder('retire') },
+    retiredUsername: { createMany: recorder('retire') },
     user: { update: recorder('user.update') },
     refreshToken: { deleteMany: recorder('refreshToken') },
     passwordResetToken: { deleteMany: recorder('passwordResetToken') },
@@ -104,9 +110,10 @@ function build(
   };
   const prisma = {
     ...client,
-    $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) =>
-      cb(tx),
-    ),
+    $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => {
+      if (options.transactionError) throw options.transactionError;
+      return cb(tx);
+    }),
   };
   const passwords = {
     verify: vi.fn(() => Promise.resolve(options.passwordOk ?? true)),
@@ -152,6 +159,7 @@ describe('AccountDeletionService.blockersFor', () => {
         matches: 1,
         stakes: 1,
         disputes: 1,
+        restrictions: 1,
       },
     });
     expect(await service.blockersFor(USER_ID)).toEqual([
@@ -161,7 +169,33 @@ describe('AccountDeletionService.blockersFor', () => {
       'OPEN_MATCH',
       'OPEN_STAKE',
       'OPEN_DISPUTE',
+      'RESPONSIBLE_GAMING_RESTRICTION',
     ]);
+  });
+
+  it('counts only an active, unexpired self-exclusion or cooling-off', async () => {
+    const { service, prisma } = build({ counts: { restrictions: 1 } });
+    expect(await service.blockersFor(USER_ID)).toEqual([
+      'RESPONSIBLE_GAMING_RESTRICTION',
+    ]);
+    expect(prisma.responsibleGamingRestriction.count).toHaveBeenCalledWith({
+      where: {
+        userId: USER_ID,
+        type: { in: ['SELF_EXCLUSION', 'COOLING_OFF'] },
+        status: 'ACTIVE',
+        OR: [{ endsAt: null }, { endsAt: { gt: expect.any(Date) } }],
+      },
+    });
+  });
+
+  it('can leave restrictions out (the admin path)', async () => {
+    const { service, prisma } = build({ counts: { restrictions: 1 } });
+    expect(
+      await service.blockersFor(USER_ID, prisma as never, {
+        includeRestrictions: false,
+      }),
+    ).toEqual([]);
+    expect(prisma.responsibleGamingRestriction.count).not.toHaveBeenCalled();
   });
 
   it('an available balance alone blocks', async () => {
@@ -229,6 +263,51 @@ describe('AccountDeletionService.deleteOwnAccount', () => {
     expect(log).not.toContain('audit');
   });
 
+  it('is refused (409) during an active self-exclusion or cooling-off', async () => {
+    const { service, log } = build({ counts: { restrictions: 1 } });
+
+    await expect(
+      service.deleteOwnAccount(player(), 'pw', undefined, {}),
+    ).rejects.toThrow(/RESPONSIBLE_GAMING_RESTRICTION/);
+    expect(log).not.toContain('user.update');
+  });
+
+  it('a deadlock with a concurrent request becomes a retryable 409', async () => {
+    for (const error of [
+      new Prisma.PrismaClientKnownRequestError('deadlock', {
+        code: 'P2034',
+        clientVersion: 'test',
+      }),
+      new Prisma.PrismaClientKnownRequestError('raw', {
+        code: 'P2010',
+        clientVersion: 'test',
+        meta: { code: '40P01' },
+      }),
+      new Prisma.PrismaClientUnknownRequestError(
+        'ConnectorError(... code: "40P01", message: "deadlock detected" ...)',
+        { clientVersion: 'test' },
+      ),
+    ]) {
+      const { service } = build({ transactionError: error });
+      await expect(
+        service.deleteOwnAccount(player(), 'pw', undefined, {}),
+      ).rejects.toThrow(
+        new ConflictException(
+          'This account changed while it was being deleted. Please try again.',
+        ),
+      );
+    }
+    const other = new Error('boom');
+    await expect(
+      build({ transactionError: other }).service.deleteOwnAccount(
+        player(),
+        'pw',
+        undefined,
+        {},
+      ),
+    ).rejects.toBe(other);
+  });
+
   it('replaces personal data, retires the username, removes personal items, and records it', async () => {
     const { service, tx, audit, matchmaking } = build();
 
@@ -236,8 +315,9 @@ describe('AccountDeletionService.deleteOwnAccount', () => {
       ipAddress: '1.2.3.4',
     });
 
-    expect(tx.retiredUsername.create).toHaveBeenCalledWith({
-      data: { username: 'ada_l' },
+    expect(tx.retiredUsername.createMany).toHaveBeenCalledWith({
+      data: [{ username: 'ada_l' }],
+      skipDuplicates: true,
     });
     const compact = USER_ID.replace(/-/g, '');
     expect(tx.user.update).toHaveBeenCalledWith({
@@ -331,5 +411,14 @@ describe('AccountDeletionService.deleteByAdmin', () => {
       'USER_DELETED',
       expect.objectContaining({ adminId: admin.id, detail: 'Asked by email' }),
     );
+  });
+
+  it('is not blocked by a self-exclusion (the restriction row is kept)', async () => {
+    const { service, log, prisma } = build({ counts: { restrictions: 1 } });
+
+    await service.deleteByAdmin(admin, USER_ID, 'Legal request', {});
+
+    expect(log).toContain('user.update');
+    expect(prisma.responsibleGamingRestriction.count).not.toHaveBeenCalled();
   });
 });

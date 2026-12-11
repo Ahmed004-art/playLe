@@ -41,7 +41,9 @@ export class AccountDeletionEligibilityDto {
     description:
       'Everything that must be resolved first: WALLET_BALANCE (withdraw ' +
       'your balance first), PENDING_DEPOSIT, WITHDRAWAL_IN_PROGRESS, ' +
-      'OPEN_MATCH, OPEN_STAKE, OPEN_DISPUTE.',
+      'OPEN_MATCH, OPEN_STAKE, OPEN_DISPUTE, RESPONSIBLE_GAMING_RESTRICTION ' +
+      '(an active self-exclusion or cooling-off: wait for it to end, or ' +
+      'contact support).',
   })
   blockers!: AccountDeletionBlocker[];
 

@@ -6,7 +6,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma, User } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PasswordService } from '../auth/password.service.js';
 import { MfaService } from '../mfa/mfa.service.js';
@@ -27,6 +28,7 @@ export const ACCOUNT_DELETION_BLOCKERS = [
   'OPEN_MATCH',
   'OPEN_STAKE',
   'OPEN_DISPUTE',
+  'RESPONSIBLE_GAMING_RESTRICTION',
 ] as const;
 export type AccountDeletionBlocker = (typeof ACCOUNT_DELETION_BLOCKERS)[number];
 
@@ -63,7 +65,11 @@ interface RequestOrigin {
  *
  * Deletion is refused while money or play is open: a wallet balance (held or
  * available), a pending deposit, a withdrawal in progress, an open match or
- * stake, or an open dispute on one of the player's matches.
+ * stake, or an open dispute on one of the player's matches. A player may also
+ * not delete their own account during an active self-exclusion or cooling-off
+ * (owner decision, 2026-12-11): deleting frees the email and phone, so it
+ * would otherwise be a way round the restriction by registering again. An
+ * admin can still delete such an account, with a recorded reason.
  */
 @Injectable()
 export class AccountDeletionService {
@@ -83,43 +89,63 @@ export class AccountDeletionService {
   async blockersFor(
     userId: string,
     client: Client = this.prisma,
+    options: { includeRestrictions?: boolean } = {},
   ): Promise<AccountDeletionBlocker[]> {
-    const [wallet, deposits, withdrawals, matches, stakes, disputes] =
-      await Promise.all([
-        client.wallet.findUnique({
-          where: { userId },
-          select: { availableBalanceMinor: true, heldBalanceMinor: true },
-        }),
-        client.deposit.count({ where: { userId, status: 'PENDING' } }),
-        client.withdrawal.count({
-          where: {
-            userId,
-            status: { in: ['PENDING_REVIEW', 'APPROVED', 'PROCESSING'] },
-          },
-        }),
-        client.matchPlayer.count({
-          where: {
-            userId,
-            match: { status: { in: ['WAITING', 'READY', 'ACTIVE'] } },
-          },
-        }),
-        client.matchStakePlayer.count({
-          where: {
-            userId,
-            matchStake: {
-              status: {
-                in: ['PENDING', 'HELD', 'ACTIVE', 'SETTLING', 'DISPUTED'],
-              },
+    const { includeRestrictions = true } = options;
+    const now = new Date();
+    const [
+      wallet,
+      deposits,
+      withdrawals,
+      matches,
+      stakes,
+      disputes,
+      restrictions,
+    ] = await Promise.all([
+      client.wallet.findUnique({
+        where: { userId },
+        select: { availableBalanceMinor: true, heldBalanceMinor: true },
+      }),
+      client.deposit.count({ where: { userId, status: 'PENDING' } }),
+      client.withdrawal.count({
+        where: {
+          userId,
+          status: { in: ['PENDING_REVIEW', 'APPROVED', 'PROCESSING'] },
+        },
+      }),
+      client.matchPlayer.count({
+        where: {
+          userId,
+          match: { status: { in: ['WAITING', 'READY', 'ACTIVE'] } },
+        },
+      }),
+      client.matchStakePlayer.count({
+        where: {
+          userId,
+          matchStake: {
+            status: {
+              in: ['PENDING', 'HELD', 'ACTIVE', 'SETTLING', 'DISPUTED'],
             },
           },
-        }),
-        client.dispute.count({
-          where: {
-            status: { in: ['OPEN', 'UNDER_REVIEW'] },
-            match: { players: { some: { userId } } },
-          },
-        }),
-      ]);
+        },
+      }),
+      client.dispute.count({
+        where: {
+          status: { in: ['OPEN', 'UNDER_REVIEW'] },
+          match: { players: { some: { userId } } },
+        },
+      }),
+      includeRestrictions
+        ? client.responsibleGamingRestriction.count({
+            where: {
+              userId,
+              type: { in: ['SELF_EXCLUSION', 'COOLING_OFF'] },
+              status: 'ACTIVE',
+              OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+            },
+          })
+        : Promise.resolve(0),
+    ]);
 
     const blockers: AccountDeletionBlocker[] = [];
     if (
@@ -133,6 +159,7 @@ export class AccountDeletionService {
     if (matches > 0) blockers.push('OPEN_MATCH');
     if (stakes > 0) blockers.push('OPEN_STAKE');
     if (disputes > 0) blockers.push('OPEN_DISPUTE');
+    if (restrictions > 0) blockers.push('RESPONSIBLE_GAMING_RESTRICTION');
     return blockers;
   }
 
@@ -178,6 +205,7 @@ export class AccountDeletionService {
 
     await this.anonymize(user.id, {
       allowedStatuses: ['ACTIVE'],
+      restrictionsBlock: true,
       auditAdminId: user.id,
       reason: 'Deleted by the player',
       origin,
@@ -200,6 +228,9 @@ export class AccountDeletionService {
     }
     await this.anonymize(userId, {
       allowedStatuses: ['ACTIVE', 'SUSPENDED', 'DISABLED'],
+      // The restriction row itself is kept either way; an admin acting on a
+      // recorded request (e.g. a legal one) is not blocked by it.
+      restrictionsBlock: false,
       auditAdminId: admin.id,
       reason,
       origin,
@@ -210,6 +241,7 @@ export class AccountDeletionService {
     userId: string,
     options: {
       allowedStatuses: Array<'ACTIVE' | 'SUSPENDED' | 'DISABLED'>;
+      restrictionsBlock: boolean;
       auditAdminId: string;
       reason: string;
       origin: RequestOrigin;
@@ -220,11 +252,14 @@ export class AccountDeletionService {
       randomBytes(32).toString('hex'),
     );
 
-    const cancelled = await this.prisma.$transaction(async (tx) => {
+    const transaction = this.prisma.$transaction(async (tx) => {
       // Lock order: the per-user lock `MatchesService.createMatchGuarded`
       // takes (so no new match can start for this player meanwhile), then
       // the wallet row (as the ledger does), then the user row - the same
-      // order as every money transaction, so no lock cycle is possible.
+      // order as the money transactions. A concurrent challenge accept,
+      // friend-request accept or re-block can still form a cycle with the
+      // row deletes below; Postgres then aborts one side, and a deletion that
+      // loses is reported as a retryable 409 (see the catch below).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
       await tx.$executeRaw`SELECT id FROM wallets WHERE "userId" = ${userId} FOR UPDATE`;
       const rows = await tx.$queryRaw<
@@ -245,7 +280,9 @@ export class AccountDeletionService {
       }
 
       // Re-checked under the locks: nothing can have opened since.
-      const blockers = await this.blockersFor(userId, tx);
+      const blockers = await this.blockersFor(userId, tx, {
+        includeRestrictions: options.restrictionsBlock,
+      });
       if (blockers.length > 0) {
         // The list is in the message; GET /me/account-deletion returns it
         // as data.
@@ -255,7 +292,12 @@ export class AccountDeletionService {
       }
 
       const compactId = userId.replace(/-/g, '');
-      await tx.retiredUsername.create({ data: { username: target.username } });
+      // skipDuplicates: if a registration ever slipped a retired name through
+      // (see AuthService.register), deleting that account must still work.
+      await tx.retiredUsername.createMany({
+        data: [{ username: target.username }],
+        skipDuplicates: true,
+      });
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -315,6 +357,7 @@ export class AccountDeletionService {
       });
       return pending;
     }, FINANCIAL_TRANSACTION_OPTIONS);
+    const cancelled = await transaction.catch(rethrowDeadlockAsConflict);
 
     // After commit: best-effort side effects that must never undo it.
     await this.matchmaking.leave(userId).catch((error: unknown) => {
@@ -333,4 +376,29 @@ export class AccountDeletionService {
       }
     }
   }
+}
+
+/**
+ * A Postgres deadlock (40P01), raw or not, as Prisma reports it, becomes a
+ * retryable 409; anything else is rethrown unchanged.
+ */
+function rethrowDeadlockAsConflict(error: unknown): never {
+  if (isDeadlockError(error)) {
+    throw new ConflictException(
+      'This account changed while it was being deleted. Please try again.',
+    );
+  }
+  throw error;
+}
+
+function isDeadlockError(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2034') return true;
+    const meta = error.meta as { code?: unknown } | undefined;
+    return error.code === 'P2010' && meta?.code === '40P01';
+  }
+  return (
+    error instanceof Prisma.PrismaClientUnknownRequestError &&
+    /40P01/.test(error.message)
+  );
 }

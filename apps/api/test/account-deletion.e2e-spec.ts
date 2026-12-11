@@ -9,6 +9,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { orderPair } from '../src/blocks/pair-lock.js';
+import { generateTotp } from '../src/mfa/totp.util.js';
 
 /**
  * Account deletion by anonymization against the real API and PostgreSQL
@@ -95,6 +96,9 @@ describe('Account deletion (e2e)', { timeout: 30000 }, () => {
       where: {
         OR: [{ blockerId: { in: userIds } }, { blockedId: { in: userIds } }],
       },
+    });
+    await prisma.responsibleGamingRestriction.deleteMany({
+      where: { userId: { in: userIds } },
     });
     await prisma.deposit.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.withdrawal.deleteMany({ where: { userId: { in: userIds } } });
@@ -405,6 +409,95 @@ describe('Account deletion (e2e)', { timeout: 30000 }, () => {
         .expect(201);
       created.push(again.body.user.id as string);
       usernames.push(again.body.user.username as string);
+    });
+  });
+
+  describe('responsible-gaming restrictions', () => {
+    it('a self-excluded player cannot delete their own account; an admin can, and the restriction is kept', async () => {
+      const a = await registerUser('se');
+      const admin = await registerAdmin('sx');
+      await as(a).post('/auth/responsible-gaming/self-exclude').expect(200);
+
+      const res = await eligibility(a).expect(200);
+      expect(res.body).toMatchObject({
+        eligible: false,
+        blockers: ['RESPONSIBLE_GAMING_RESTRICTION'],
+      });
+      const refused = await deleteOwn(a).expect(409);
+      expect(refused.body.message).toContain('RESPONSIBLE_GAMING_RESTRICTION');
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: a.userId } }))
+          .status,
+      ).toBe('ACTIVE');
+
+      await as(admin)
+        .post(`/admin/users/${a.userId}/delete`, { reason: REASON })
+        .expect(200);
+      const kept = await prisma.responsibleGamingRestriction.findMany({
+        where: { userId: a.userId },
+      });
+      expect(kept).toHaveLength(1);
+      expect(kept[0]).toMatchObject({
+        type: 'SELF_EXCLUSION',
+        status: 'ACTIVE',
+      });
+    });
+
+    it('an active cooling-off blocks; one that has ended does not', async () => {
+      const a = await registerUser('co');
+      const restriction = await prisma.responsibleGamingRestriction.create({
+        data: {
+          userId: a.userId,
+          type: 'COOLING_OFF',
+          config: {},
+          endsAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+      expect((await eligibility(a).expect(200)).body.blockers).toEqual([
+        'RESPONSIBLE_GAMING_RESTRICTION',
+      ]);
+
+      await prisma.responsibleGamingRestriction.update({
+        where: { id: restriction.id },
+        data: { endsAt: new Date(Date.now() - 1000) },
+      });
+      expect((await eligibility(a).expect(200)).body).toMatchObject({
+        eligible: true,
+        blockers: [],
+      });
+      await deleteOwn(a).expect(204);
+    });
+  });
+
+  describe('two-step verification', () => {
+    it('requires a current authenticator code: missing or wrong is 403, a current one deletes', async () => {
+      const a = await registerUser('tf');
+      const enroll = await as(a).post('/auth/mfa/enroll').expect(200);
+      const secret = enroll.body.secret as string;
+      await as(a)
+        .post('/auth/mfa/confirm', { code: generateTotp(secret) })
+        .expect(200);
+
+      expect((await eligibility(a).expect(200)).body.mfaRequired).toBe(true);
+      const missing = await deleteOwn(a).expect(403);
+      expect(missing.body.message).toBe(
+        'Enter a current code from your authenticator app',
+      );
+      const current = generateTotp(secret);
+      const wrong = current === '000000' ? '111111' : '000000';
+      await deleteOwn(a, { password: PASSWORD, mfaCode: wrong }).expect(403);
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: a.userId } }))
+          .status,
+      ).toBe('ACTIVE');
+
+      await deleteOwn(a, {
+        password: PASSWORD,
+        mfaCode: generateTotp(secret),
+      }).expect(204);
+      expect(
+        await prisma.mfaTotpCredential.count({ where: { userId: a.userId } }),
+      ).toBe(0);
     });
   });
 

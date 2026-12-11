@@ -341,7 +341,7 @@ what remains open.
   - quick chat stays catalog-only: no free text, voice, images, files or
     private messages (ADR-036).
 - **Accounts and administration:**
-  - no account closure (it needs a separate policy decision);
+  - account closure is by anonymization only (ADR-038); no data export;
   - no self-exclusion lift path (item 8);
   - no general admin operations system beyond the narrow per-phase slices.
 - **Financial and responsible-gaming rules:**

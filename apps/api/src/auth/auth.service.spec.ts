@@ -134,6 +134,25 @@ describe('AuthService', () => {
       expect(result.accessToken).toBe('access');
     });
 
+    it('refuses a username retired by a deletion that committed during the insert (rolls back)', async () => {
+      prisma.user.create.mockResolvedValue(fakeUser());
+      // Free when first checked; retired by the time the insert finished.
+      prisma.retiredUsername.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ username: 'playerone' });
+
+      await expect(
+        service.register({
+          email: 'player@example.com',
+          username: 'playerone',
+          password: 'Passw0rd1',
+          dateOfBirth: '2000-01-01',
+        }),
+      ).rejects.toThrow('An account with this username already exists');
+      expect(prisma.retiredUsername.findUnique).toHaveBeenCalledTimes(2);
+      expect(tokenService.issueTokenPair).not.toHaveBeenCalled();
+    });
+
     it('rejects a date of birth under the minimum age', async () => {
       await expect(
         service.register({

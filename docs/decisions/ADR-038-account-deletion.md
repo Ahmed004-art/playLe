@@ -59,6 +59,14 @@ is closed for good:
    (OUTSTANDING_WORK).
 4. **Self-exclusion is kept.** Deleting an account never lifts a
    responsible-gaming restriction (see ADR-021, item 8).
+5. **No self-service deletion during a restriction.** Deleting frees the
+   real email and phone, and restrictions are recorded per account, so a
+   self-excluded player could otherwise delete and register again with the
+   same details and no restriction. While a self-exclusion or a cooling-off
+   is active (and not past its end), the player cannot delete their own
+   account. An admin can still delete it with a recorded reason (for
+   example, a legal request); the restriction row stays on the anonymized
+   account either way.
 
 ### When deletion is refused
 `409`, naming what must be resolved first. `GET /me/account-deletion`
@@ -68,7 +76,9 @@ returns the same list as data. The blockers are:
 - a withdrawal in review, approved or processing;
 - an open match (waiting, ready or active);
 - an open stake (pending, held, active, settling or disputed);
-- an open dispute (open or under review) on one of the player's matches.
+- an open dispute (open or under review) on one of the player's matches;
+- for self-service only: an active self-exclusion or cooling-off
+  (`RESPONSIBLE_GAMING_RESTRICTION`, decision 5).
 
 ### Confirming who is asking
 - **Password:** `POST /me/account-deletion` requires the password. A wrong
@@ -89,16 +99,32 @@ returns the same list as data. The blockers are:
   2. the wallet row (`FOR UPDATE`), as the ledger does;
   3. the `users` row (`FOR UPDATE`).
 
-  This is the same order as every money transaction. The ledger locks the
+  This is the same order as the money transactions. The ledger locks the
   wallet and then checks the user row through its foreign key, so locking
   the user row first could deadlock.
+- **Remaining deadlocks are detected, not prevented.** A concurrent
+  challenge accept, friend-request accept or re-block can lock rows in the
+  opposite order to the deletion's row deletes. Postgres aborts one side;
+  nothing is left half-done. A deletion that loses answers a retryable 409.
+- **Retired usernames and registration:** registration checks
+  `retired_usernames` before inserting and again after (a deletion
+  committing in between is then seen, under READ COMMITTED, and the
+  registration rolls back). Retiring uses `skipDuplicates`, so deleting an
+  account can never fail on an already-retired name.
 - **After commit, best effort:** removal from matchmaking, clearing of
   presence, and `challenge:resolved` events to the other players.
-- **Residual:** a deposit or withdrawal *request* already past
-  authentication when the deletion commits could still be created. Its
-  money would sit on the anonymized account's wallet, visible to payment
-  reconciliation and the admin. The window is milliseconds; it is accepted
-  and recorded rather than closed by changing the payment code.
+- **Residual (OUTSTANDING_WORK item 50):** a request already past
+  authentication when the deletion commits can still write afterwards:
+  - **A deposit:** the row is inserted before the provider call, so the
+    window is milliseconds. Its money would sit on the anonymized account's
+    wallet, visible to payment reconciliation and the admin. It is accepted
+    and recorded rather than closed by changing the payment code.
+  - **A withdrawal:** effectively impossible, because the balance is zero
+    and the debit would fail.
+  - **Social and session rows:** a friend request, a block, a notification,
+    or a refresh token from a rotation. The rotation then fails, so no token
+    is returned. Every reader filters on active players, so these rows are
+    invisible.
 
 ### Admin action
 `POST /admin/users/:id/delete`:
@@ -120,5 +146,7 @@ returns the same list as data. The blockers are:
   - the `retired_usernames` table.
 - **Admin app:** its TypeScript status types do not list `DELETED` yet.
   They are updated in PR 2.
+- **Deploy the migration and the code together:** an old Prisma client that
+  reads a `DELETED` user would fail on the unknown enum value.
 - **Not included:** a data export ("download my data") and identity
   verification (KYC); either would be its own milestone.
