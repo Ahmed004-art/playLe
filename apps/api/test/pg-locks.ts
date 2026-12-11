@@ -108,23 +108,46 @@ export interface BlockedBackend {
  * checks flaky (Phase 14.7). The wait event is still returned, not assumed:
  * callers keep asserting it is `'Lock'`, so a backend waiting on anything
  * else still fails them.
+ *
+ * Pass `{ query }` when the caller checks which statement is waiting.
+ * `pg_stat_activity.query` can briefly still show the backend's previous
+ * statement, so the helper keeps polling until a blocked backend's query
+ * matches, then returns only the matching rows. Use a regex without the
+ * `g` or `y` flag (`test` on those is stateful).
  */
 export async function waitForBackendBlockedBy(
   prisma: PrismaService,
   blockerPid: number,
-  timeoutMs = 5000,
+  options: number | { timeoutMs?: number; query?: RegExp } = {},
 ): Promise<BlockedBackend[]> {
+  const { timeoutMs = 5000, query } =
+    typeof options === 'number' ? { timeoutMs: options } : options;
   const deadline = Date.now() + timeoutMs;
+  let last: BlockedBackend[] = [];
   while (Date.now() <= deadline) {
     const rows = await prisma.$queryRaw<BlockedBackend[]>`
       SELECT pid, wait_event_type, query FROM pg_stat_activity
       WHERE ${blockerPid}::int = ANY(pg_blocking_pids(pid))`;
+    last = rows;
     if (rows.length > 0 && rows.every((r) => r.wait_event_type !== null)) {
-      return rows;
+      if (!query) {
+        return rows;
+      }
+      // `pg_stat_activity.query` is published apart from the lock table too:
+      // a backend already waiting can briefly still show its previous
+      // statement (seen in CI: the `set_config('lock_timeout', ...)` that
+      // precedes the advisory lock). With [query], keep polling until the
+      // waiting statement is the expected one, and return only those rows.
+      const matching = rows.filter((r) => query.test(r.query));
+      if (matching.length > 0) {
+        return matching;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(
-    `No backend became blocked by pid ${blockerPid} within ${timeoutMs}ms`,
+    `No backend became blocked by pid ${blockerPid}` +
+      (query ? ` on a statement matching ${String(query)}` : '') +
+      ` within ${timeoutMs}ms (last seen: ${JSON.stringify(last)})`,
   );
 }
