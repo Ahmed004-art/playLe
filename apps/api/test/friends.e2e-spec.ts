@@ -13,6 +13,7 @@ import { vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { PresenceService } from '../src/realtime/presence.service.js';
+import { SOCIAL_LOCK_BUSY_MESSAGE } from '../src/common/social-lock-timeout.js';
 import { lockUserPair, orderPair, pairKeyOf } from '../src/blocks/pair-lock.js';
 import {
   MAX_FRIENDS,
@@ -1621,5 +1622,132 @@ describe('Friends, friend requests, presence and realtime (e2e)', () => {
       expect(received).toEqual([]);
       expect(socket.connected).toBe(false);
     });
+  });
+
+  describe('bounded lock waits (OUTSTANDING_WORK item 43)', () => {
+    /**
+     * Runs [action] while [lock] is held past the lock timeout: the action
+     * must be seen waiting on a lock, then answer on its own (it cannot
+     * finish any other way while the lock is held).
+     */
+    async function whileHeld(
+      lock: Awaited<ReturnType<typeof holdPairLock>>,
+      action: () => Promise<request.Response>,
+      query: RegExp,
+    ): Promise<request.Response> {
+      const pending = action();
+      try {
+        const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+        expect(blocked[0].wait_event_type).toBe('Lock');
+        expect(blocked[0].query).toMatch(query);
+        return await pending;
+      } finally {
+        await releaseAndSettle(lock, pending);
+        await lock.held;
+      }
+    }
+
+    const expectBusy = (res: request.Response) => {
+      expect(res.status).toBe(429);
+      expect(res.body.message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+    };
+
+    it(
+      'a send kept waiting on the pair lock is a 429 and creates nothing',
+      async () => {
+        const a = await registerUser('lfa');
+        const b = await registerUser('lfb');
+        const lock = await holdPairLock(a, b);
+
+        const res = await whileHeld(
+          lock,
+          () => send(a, b).then((r) => r),
+          /pg_advisory_xact_lock/,
+        );
+
+        expectBusy(res);
+        expect(await requestsBetween(a.userId, b.userId)).toHaveLength(0);
+        expect(
+          await prisma.inboxNotification.count({ where: { userId: b.userId } }),
+        ).toBe(0);
+        await send(a, b).expect(201);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "a send kept waiting on the target's account row is a 429 and creates nothing",
+      async () => {
+        const a = await registerUser('lga');
+        const b = await registerUser('lgb');
+        // Holds b's row as an account update would, without changing it.
+        const lock = await holdTransaction(
+          prisma,
+          (tx) =>
+            tx.$executeRaw`SELECT id FROM users WHERE id = ${b.userId} FOR UPDATE`,
+        );
+
+        const res = await whileHeld(
+          lock,
+          () => send(a, b).then((r) => r),
+          /FOR SHARE/,
+        );
+
+        expectBusy(res);
+        expect(await requestsBetween(a.userId, b.userId)).toHaveLength(0);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'an accept kept waiting on the pair lock is a 429; the request stays pending',
+      async () => {
+        const a = await registerUser('lha');
+        const b = await registerUser('lhb');
+        const req = (await send(a, b).expect(201)).body.id as string;
+        const lock = await holdPairLock(a, b);
+
+        const res = await whileHeld(
+          lock,
+          () => accept(b, req).then((r) => r),
+          /pg_advisory_xact_lock/,
+        );
+
+        expectBusy(res);
+        expect(
+          (await prisma.friendRequest.findUniqueOrThrow({ where: { id: req } }))
+            .status,
+        ).toBe('PENDING');
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(0);
+        expect(
+          await prisma.inboxNotification.count({
+            where: { userId: a.userId, kind: 'FRIEND_REQUEST_ACCEPTED' },
+          }),
+        ).toBe(0);
+        await accept(b, req).expect(200);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a remove kept waiting on the pair lock is a 429; the friendship stays',
+      async () => {
+        const a = await registerUser('lia');
+        const b = await registerUser('lib');
+        await makeFriends(a, b);
+        const lock = await holdPairLock(a, b);
+
+        const res = await whileHeld(
+          lock,
+          () => removeFriend(a, b).then((r) => r),
+          /pg_advisory_xact_lock/,
+        );
+
+        expectBusy(res);
+        expect(await friendshipBetween(a.userId, b.userId)).toBe(1);
+        await removeFriend(a, b).expect(204);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
   });
 });

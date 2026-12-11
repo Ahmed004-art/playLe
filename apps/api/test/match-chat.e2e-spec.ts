@@ -16,6 +16,16 @@ import {
   QUICK_CHAT_MATCH_LIMIT,
 } from '../src/match-chat/match-chat.service.js';
 import { QUICK_CHAT_MESSAGES } from '../src/match-chat/quick-chat-catalog.js';
+import {
+  SOCIAL_LOCK_BUSY_MESSAGE,
+  SOCIAL_LOCK_TIMEOUT_MS,
+} from '../src/common/social-lock-timeout.js';
+import {
+  RACE_TEST_TIMEOUT_MS,
+  holdTransaction,
+  releaseAndSettle,
+  waitForBackendBlockedBy,
+} from './pg-locks.js';
 
 /**
  * In-game quick chat (Phase 14.6 - ADR-036) against the real API, PostgreSQL
@@ -851,5 +861,119 @@ describe('Match quick chat (e2e)', () => {
         .expect(200);
       expect(rejected.body.resultStatus).toBe('REJECTED');
     });
+  });
+
+  describe('bounded lock waits and lock order (OUTSTANDING_WORK items 46, 47 L1)', () => {
+    const messagesOf = (matchId: string, senderId: string) =>
+      prisma.matchChatMessage.count({ where: { matchId, senderId } });
+
+    /** Holds the match row as a command or timeout does (`FOR UPDATE`). */
+    const holdMatchRow = (matchId: string) =>
+      holdTransaction(
+        prisma,
+        (tx) =>
+          tx.$executeRaw`SELECT id FROM matches WHERE id = ${matchId} FOR UPDATE`,
+      );
+
+    it(
+      'a send kept waiting on the sender lock past the timeout is a 429 and stores nothing',
+      async () => {
+        const { x, matchId } = await pair('lts');
+        // The chat sender lock (namespace 1461, see MatchChatService).
+        const lock = await holdTransaction(
+          prisma,
+          (tx) =>
+            tx.$executeRaw`SELECT pg_advisory_xact_lock(1461::int, hashtext(${`${matchId}:${x.userId}`}))`,
+        );
+        const pending = send(x, matchId).then((r) => r);
+        let res!: request.Response;
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+          res = await pending;
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+
+        expect(res.status).toBe(429);
+        expect(res.body.message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+        expect(await messagesOf(matchId, x.userId)).toBe(0);
+        await send(x, matchId).expect(201);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a send kept waiting on the match row past the timeout is a 429 and stores nothing',
+      async () => {
+        const { x, matchId } = await pair('ltm');
+        const lock = await holdMatchRow(matchId);
+        const pending = send(x, matchId).then((r) => r);
+        let res!: request.Response;
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/FOR SHARE/);
+          res = await pending;
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+
+        expect(res.status).toBe(429);
+        expect(res.body.message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+        expect(await messagesOf(matchId, x.userId)).toBe(0);
+        await send(x, matchId).expect(201);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a rate-limited send and a retry are answered without taking the match row',
+      async () => {
+        const { x, matchId } = await pair('ltr');
+        const firstKey = randomUUID();
+        await send(x, matchId, 'good_luck', firstKey).expect(201);
+        for (let i = 1; i < QUICK_CHAT_BURST_LIMIT; i++) {
+          await send(x, matchId).expect(201);
+        }
+
+        // A command (or timeout) holds the match row for the whole test. A send
+        // that took the row would wait for it and end in the lock timeout.
+        const lock = await holdMatchRow(matchId);
+        try {
+          const startedAt = Date.now();
+          const limited = await send(x, matchId);
+          const retried = await send(x, matchId, 'good_luck', firstKey);
+          const elapsed = Date.now() - startedAt;
+
+          expect(limited.status).toBe(429);
+          expect(limited.body.message).toMatch(/too quickly/);
+          expect(retried.status).toBe(201);
+          expect(
+            await prisma.matchChatMessage.findFirstOrThrow({
+              where: { matchId, senderId: x.userId, clientMessageId: firstKey },
+            }),
+          ).toMatchObject({ id: retried.body.id });
+          // Both answered without waiting on the held row.
+          expect(elapsed).toBeLessThan(SOCIAL_LOCK_TIMEOUT_MS);
+          // Nothing is waiting on the holder either.
+          expect(
+            await prisma.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE ${lock.pid}::int = ANY(pg_blocking_pids(pid))`,
+          ).toEqual([{ n: 0 }]);
+        } finally {
+          await releaseAndSettle(lock);
+        }
+        await lock.held;
+        expect(await messagesOf(matchId, x.userId)).toBe(
+          QUICK_CHAT_BURST_LIMIT,
+        );
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
   });
 });

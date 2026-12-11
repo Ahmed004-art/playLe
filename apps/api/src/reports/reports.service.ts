@@ -11,6 +11,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { MATCH_TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants.js';
 import type { CreateReportDto } from './dto/report.dto.js';
 import { MAX_REPORT_DESCRIPTION } from './report-text.js';
+import {
+  boundLockWaits,
+  isLockTimeoutError,
+  rethrowAsBusyIfLockTimeout,
+} from '../common/social-lock-timeout.js';
 
 /** At most this many reports by one player in a rolling 24 hours. */
 export const MAX_REPORTS_PER_DAY = 20;
@@ -72,6 +77,8 @@ export class ReportsService {
       // the lock and each counts what the previous one committed; different
       // reporters never wait for each other.
       return await this.prisma.$transaction(async (tx) => {
+        // A bounded wait (item 43): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${REPORTER_LOCK_NAMESPACE}::int, hashtext(${reporter.id}))`;
 
         const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -97,6 +104,9 @@ export class ReportsService {
         });
       }, MATCH_TRANSACTION_OPTIONS);
     } catch (error) {
+      if (isLockTimeoutError(error)) {
+        rethrowAsBusyIfLockTimeout(error);
+      }
       // The partial unique index `player_reports_open_once`: this reporter
       // already has an OPEN report on this player in this context (also
       // when two identical submissions race).

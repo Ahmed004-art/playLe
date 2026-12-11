@@ -10,6 +10,13 @@ import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SYSTEM_ACCOUNT_USER_ID } from '../src/system-account/system-account.constants.js';
 import { MAX_REPORTS_PER_DAY } from '../src/reports/reports.service.js';
+import { SOCIAL_LOCK_BUSY_MESSAGE } from '../src/common/social-lock-timeout.js';
+import {
+  RACE_TEST_TIMEOUT_MS,
+  holdTransaction,
+  releaseAndSettle,
+  waitForBackendBlockedBy,
+} from './pg-locks.js';
 
 /**
  * Player reporting against the real API and PostgreSQL (Phase 14.5 -
@@ -897,5 +904,49 @@ describe('Player reports (e2e)', { timeout: 30000 }, () => {
       // The reported player can still use the app normally.
       await as(reported).get('/wallet').expect(200);
     });
+  });
+
+  describe('bounded lock waits (OUTSTANDING_WORK item 43)', () => {
+    it(
+      'a report kept waiting on its reporter lock past the timeout is a 429, writes nothing, and can be retried',
+      async () => {
+        const a = await registerUser('lta');
+        const b = await registerUser('ltb');
+        // The reporter lock (namespace 1451, see ReportsService), held by a
+        // test-owned transaction for longer than the lock timeout.
+        const lock = await holdTransaction(
+          prisma,
+          (tx) =>
+            tx.$executeRaw`SELECT pg_advisory_xact_lock(1451::int, hashtext(${a.userId}))`,
+        );
+        const pending = report(a, {
+          reportedUserId: b.userId,
+          reason: 'CHEATING',
+        }).then((r) => r);
+        let res!: request.Response;
+        try {
+          const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+          expect(blocked[0].wait_event_type).toBe('Lock');
+          expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+          // Still held: the request can only finish by timing out.
+          res = await pending;
+        } finally {
+          await releaseAndSettle(lock, pending);
+        }
+        await lock.held;
+
+        expect(res.status).toBe(429);
+        expect(res.body.message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+        expect(
+          await prisma.playerReport.count({ where: { reporterId: a.userId } }),
+        ).toBe(0);
+        // Nothing was left behind: the same report goes through now.
+        await report(a, {
+          reportedUserId: b.userId,
+          reason: 'CHEATING',
+        }).expect(201);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
   });
 });

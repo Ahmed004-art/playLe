@@ -77,7 +77,12 @@ describe('BlocksService.block', () => {
 
     const result = await service.block('a', 'b');
 
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    // First the bounded lock wait (item 43), then the pair lock.
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    const [timeoutSql, timeoutValue] = tx.$executeRaw.mock
+      .calls[0] as unknown as [TemplateStringsArray, unknown];
+    expect(timeoutSql.join('?')).toContain("set_config('lock_timeout'");
+    expect(timeoutValue).toBe('2000ms');
     expect(order(tx.$executeRaw)).toBeLessThan(order(tx.userBlock.upsert));
     expect(tx.userBlock.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -101,8 +106,9 @@ describe('BlocksService.block', () => {
     await second.service.block('b', 'a');
 
     // [template strings, namespace, pairKey] - identical for both directions.
-    const [, ...firstKey] = first.tx.$executeRaw.mock.calls[0] as unknown[];
-    const [, ...secondKey] = second.tx.$executeRaw.mock.calls[0] as unknown[];
+    // Call 0 bounds the lock wait; call 1 is the pair lock.
+    const [, ...firstKey] = first.tx.$executeRaw.mock.calls[1] as unknown[];
+    const [, ...secondKey] = second.tx.$executeRaw.mock.calls[1] as unknown[];
     expect(firstKey).toEqual(secondKey);
     expect(firstKey).toEqual([1201, 'a:b']);
   });
