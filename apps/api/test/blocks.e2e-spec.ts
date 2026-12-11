@@ -9,6 +9,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { lockUserPair } from '../src/blocks/pair-lock.js';
+import { SOCIAL_LOCK_BUSY_MESSAGE } from '../src/common/social-lock-timeout.js';
 import {
   RACE_TEST_TIMEOUT_MS,
   holdTransaction,
@@ -485,5 +486,78 @@ describe('Blocking (e2e)', () => {
         }
       }
     });
+  });
+
+  describe('bounded lock waits (OUTSTANDING_WORK item 43)', () => {
+    const holdPair = (a: Player, b: Player) =>
+      holdTransaction(prisma, (tx) => lockUserPair(tx, a.userId, b.userId));
+
+    async function whileHeld(
+      lock: Awaited<ReturnType<typeof holdPair>>,
+      action: () => Promise<request.Response>,
+    ): Promise<request.Response> {
+      const pending = action();
+      try {
+        const blocked = await waitForBackendBlockedBy(prisma, lock.pid);
+        expect(blocked[0].wait_event_type).toBe('Lock');
+        expect(blocked[0].query).toMatch(/pg_advisory_xact_lock/);
+        return await pending;
+      } finally {
+        await releaseAndSettle(lock, pending);
+        await lock.held;
+      }
+    }
+
+    it(
+      'a block kept waiting on the pair lock is a 429 and changes nothing',
+      async () => {
+        const a = await registerUser('lba');
+        const b = await registerUser('lbb');
+        const created = await challenge(a, b).expect(201);
+        const lock = await holdPair(a, b);
+
+        const res = await whileHeld(lock, () => block(a, b).then((r) => r));
+
+        expect(res.status).toBe(429);
+        expect(res.body.message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+        expect(
+          await prisma.userBlock.count({
+            where: { blockerId: a.userId, blockedId: b.userId },
+          }),
+        ).toBe(0);
+        // The pending challenge the block would have cancelled is untouched.
+        expect(
+          (
+            await prisma.challenge.findUniqueOrThrow({
+              where: { id: created.body.id },
+            })
+          ).status,
+        ).toBe('PENDING');
+        await block(a, b).expect(200);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'an unblock kept waiting on the pair lock is a 429; the block stays',
+      async () => {
+        const a = await registerUser('lca');
+        const b = await registerUser('lcb');
+        await block(a, b).expect(200);
+        const lock = await holdPair(a, b);
+
+        const res = await whileHeld(lock, () => unblock(a, b).then((r) => r));
+
+        expect(res.status).toBe(429);
+        expect(res.body.message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+        expect(
+          await prisma.userBlock.count({
+            where: { blockerId: a.userId, blockedId: b.userId },
+          }),
+        ).toBe(1);
+        await unblock(a, b).expect(204);
+      },
+      RACE_TEST_TIMEOUT_MS,
+    );
   });
 });

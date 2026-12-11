@@ -4,7 +4,10 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  HttpException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { SOCIAL_LOCK_BUSY_MESSAGE } from '../common/social-lock-timeout.js';
 import { FriendsService } from './friends.service.js';
 import {
   MAX_FRIENDS,
@@ -312,8 +315,13 @@ function makeDb(seed: {
         },
       ),
     },
-    $executeRaw: vi.fn(() => {
-      log.push('lock');
+    $executeRaw: vi.fn((strings: TemplateStringsArray) => {
+      // The bounded lock wait (item 43) is logged apart from the locks.
+      log.push(
+        strings.join('?').includes("set_config('lock_timeout'")
+          ? 'lock_timeout'
+          : 'lock',
+      );
       return Promise.resolve(1);
     }),
     // The only raw query: a player's status read with FOR SHARE.
@@ -537,10 +545,15 @@ describe('FriendsService.sendRequest', () => {
     await service.sendRequest('a', 'b');
 
     const begin = idx(log, 'tx:begin');
-    expect(log.slice(begin + 1, begin + 4)).toEqual(['lock', 'lock', 'lock']);
-    expect(idx(log, 'blocks.relationBetween')).toBeGreaterThan(begin + 3);
-    expect(idx(log, 'friendship.findUnique')).toBeGreaterThan(begin + 3);
-    expect(idx(log, 'request.findUnique')).toBeGreaterThan(begin + 3);
+    expect(log.slice(begin + 1, begin + 5)).toEqual([
+      'lock_timeout',
+      'lock',
+      'lock',
+      'lock',
+    ]);
+    expect(idx(log, 'blocks.relationBetween')).toBeGreaterThan(begin + 4);
+    expect(idx(log, 'friendship.findUnique')).toBeGreaterThan(begin + 4);
+    expect(idx(log, 'request.findUnique')).toBeGreaterThan(begin + 4);
   });
 
   it('a duplicate request in the same direction is a 409 and creates nothing', async () => {
@@ -719,9 +732,14 @@ describe('FriendsService.sendRequest re-checks the target under FOR SHARE (Phase
     await service.sendRequest('a', 'b');
 
     const begin = idx(log, 'tx:begin');
-    expect(log.slice(begin + 1, begin + 4)).toEqual(['lock', 'lock', 'lock']);
+    expect(log.slice(begin + 1, begin + 5)).toEqual([
+      'lock_timeout',
+      'lock',
+      'lock',
+      'lock',
+    ]);
     const statusRead = idx(log, 'user.statusForShare:b');
-    expect(statusRead).toBe(begin + 4);
+    expect(statusRead).toBe(begin + 5);
     expect(statusRead).toBeLessThan(idx(log, 'request.create'));
   });
 
@@ -758,6 +776,88 @@ describe('FriendsService.sendRequest re-checks the target under FOR SHARE (Phase
     expect(state.requests[0].status).toBe('PENDING');
     expect(state.friendships).toHaveLength(0);
     expect(emitter.emitToUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('FriendsService: bounded lock waits (OUTSTANDING_WORK item 43)', () => {
+  const lockTimeout = () =>
+    new Prisma.PrismaClientKnownRequestError('Raw query failed', {
+      code: 'P2010',
+      clientVersion: 'test',
+      meta: {
+        code: '55P03',
+        message: 'ERROR: canceling statement due to lock timeout',
+      },
+    });
+
+  /** The bounded-wait setting succeeds; the first lock times out. */
+  function timeOutLocks(db: ReturnType<typeof build>['db']) {
+    db.$executeRaw.mockImplementation((strings: TemplateStringsArray) =>
+      strings.join('?').includes("set_config('lock_timeout'")
+        ? Promise.resolve(1)
+        : Promise.reject(lockTimeout()),
+    );
+  }
+
+  async function expectBusy(promise: Promise<unknown>) {
+    const error = await promise.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(429);
+    expect((error as HttpException).message).toBe(SOCIAL_LOCK_BUSY_MESSAGE);
+  }
+
+  it('a send whose pair-lock wait times out is a 429; nothing written, nobody told', async () => {
+    const { service, state, emitter, db } = build({ users: ids('a', 'b') });
+    timeOutLocks(db);
+
+    await expectBusy(service.sendRequest('a', 'b'));
+
+    expect(state.requests).toHaveLength(0);
+    expect(emitter.emitToUser).not.toHaveBeenCalled();
+  });
+
+  it('an accept whose pair-lock wait times out is a 429; the request stays PENDING', async () => {
+    const { service, state, emitter, db } = build({
+      users: ids('a', 'b'),
+      requests: [{ id: 'req', requesterId: 'a', addresseeId: 'b' }],
+    });
+    timeOutLocks(db);
+
+    await expectBusy(service.acceptRequest('b', 'req'));
+
+    expect(state.requests[0].status).toBe('PENDING');
+    expect(state.friendships).toHaveLength(0);
+    expect(emitter.emitToUser).not.toHaveBeenCalled();
+  });
+
+  it('a remove whose pair-lock wait times out is a 429; the friendship stays', async () => {
+    const { service, state, db } = build({
+      users: ids('a', 'b'),
+      friendships: [['a', 'b']],
+    });
+    timeOutLocks(db);
+
+    await expectBusy(service.removeFriend('a', 'b'));
+
+    expect(state.friendships).toHaveLength(1);
+  });
+
+  it('any other failure is not turned into a 429', async () => {
+    const { service, db } = build({ users: ids('a', 'b') });
+    const other = new Prisma.PrismaClientKnownRequestError('deadlock', {
+      code: 'P2034',
+      clientVersion: 'test',
+    });
+    db.$executeRaw.mockImplementation((strings: TemplateStringsArray) =>
+      strings.join('?').includes("set_config('lock_timeout'")
+        ? Promise.resolve(1)
+        : Promise.reject(other),
+    );
+
+    await expect(service.sendRequest('a', 'b')).rejects.toBe(other);
   });
 });
 
@@ -811,8 +911,13 @@ describe('FriendsService.acceptRequest', () => {
     await service.acceptRequest('b', 'req');
 
     const begin = idx(log, 'tx:begin');
-    expect(log.slice(begin + 1, begin + 4)).toEqual(['lock', 'lock', 'lock']);
-    expect(idx(log, 'request.updateMany')).toBeGreaterThan(begin + 3);
+    expect(log.slice(begin + 1, begin + 5)).toEqual([
+      'lock_timeout',
+      'lock',
+      'lock',
+      'lock',
+    ]);
+    expect(idx(log, 'request.updateMany')).toBeGreaterThan(begin + 4);
   });
 
   it('404s for someone who is not a party, 403s for the sender, 404s for an unknown id', async () => {
@@ -901,7 +1006,7 @@ describe('FriendsService.acceptRequest', () => {
 
     const begin = idx(log, 'tx:begin');
     const statusRead = idx(log, 'user.statusForShare:a');
-    expect(statusRead).toBeGreaterThan(begin + 3);
+    expect(statusRead).toBeGreaterThan(begin + 4);
     expect(statusRead).toBeLessThan(idx(log, 'request.updateMany'));
   });
 

@@ -14,6 +14,11 @@ import { supportsElimination } from '../matches/match-elimination.js';
 import { BlocksService } from '../blocks/blocks.service.js';
 import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js';
 import { MATCH_TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants.js';
+import {
+  boundLockWaits,
+  isLockTimeoutError,
+  rethrowAsBusyIfLockTimeout,
+} from '../common/social-lock-timeout.js';
 import { QUICK_CHAT_MESSAGES, lookupQuickChat } from './quick-chat-catalog.js';
 import {
   toQuickChatMessage,
@@ -84,26 +89,18 @@ export class MatchChatService {
     };
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // A bounded wait (items 46 and 47): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
         // One sender in one match at a time, so the count below and the
         // insert are atomic. Other senders and other matches never wait.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CHAT_SENDER_LOCK_NAMESPACE}::int, hashtext(${`${matchId}:${senderId}`}))`;
-        // Shares the row with readers but conflicts with the FOR UPDATE that
-        // every command and timeout takes, so the status read here stays
-        // true until this transaction commits.
-        await tx.$executeRaw`SELECT 1 FROM matches WHERE id = ${matchId} FOR SHARE`;
 
-        const match = await tx.match.findUnique({
-          where: { id: matchId },
-          select: {
-            id: true,
-            gameId: true,
-            status: true,
-            state: true,
-            players: { select: { userId: true, leftAt: true } },
-          },
-        });
+        // Everything that can turn a send away is decided first, without the
+        // match row lock (review L1 of PR #42): a retry or a rate-limited send
+        // never contends with the commands and timeouts that lock that row.
+        const before = await this.readMatch(tx, matchId);
         // One answer for "no such match" and "not yours".
-        if (!match || !match.players.some((p) => p.userId === senderId)) {
+        if (!before || !before.players.some((p) => p.userId === senderId)) {
           throw new NotFoundException('Match not found');
         }
 
@@ -127,18 +124,10 @@ export class MatchChatService {
           return { row: existing, fresh: false, entitled: new Set<string>() };
         }
 
-        if (match.status !== 'ACTIVE') {
-          throw new ConflictException(
-            'Chat is only available while the match is in progress',
-          );
-        }
-        const entitled = this.entitledPlayers(match);
-        if (!entitled.has(senderId)) {
-          throw new ForbiddenException(
-            'You are no longer playing in this match',
-          );
-        }
+        this.assertMayChat(before, senderId);
 
+        // The counts are exact: the sender lock keeps every other send by
+        // this sender in this match out until this one commits.
         const now = Date.now();
         const recent = await tx.matchChatMessage.count({
           where: {
@@ -163,6 +152,18 @@ export class MatchChatService {
           );
         }
 
+        // Only a send that will be stored takes the match row. It shares the
+        // row with readers but conflicts with the FOR UPDATE that every
+        // command and timeout takes, so the status re-read here stays true
+        // until this transaction commits: a message can never commit after a
+        // command that ended the match.
+        await tx.$executeRaw`SELECT 1 FROM matches WHERE id = ${matchId} FOR SHARE`;
+        const match = await this.readMatch(tx, matchId);
+        if (!match) {
+          throw new NotFoundException('Match not found');
+        }
+        const entitled = this.assertMayChat(match, senderId);
+
         const row = await tx.matchChatMessage.create({
           data: {
             matchId,
@@ -174,6 +175,9 @@ export class MatchChatService {
         return { row, fresh: true, entitled };
       }, MATCH_TRANSACTION_OPTIONS);
     } catch (error) {
+      if (isLockTimeoutError(error)) {
+        rethrowAsBusyIfLockTimeout(error);
+      }
       // Unreachable while the sender lock is held, but if two identical
       // sends ever got past it, the unique index still stores one row.
       if (
@@ -291,6 +295,40 @@ export class MatchChatService {
     for (const userId of [message.senderId, ...recipients]) {
       this.emitter.emitToUser(userId, QUICK_CHAT_EVENT, message);
     }
+  }
+
+  /** The match as the send checks need it, read in the send's transaction. */
+  private readMatch(
+    tx: Prisma.TransactionClient,
+    matchId: string,
+  ): Promise<MatchForChat | null> {
+    return tx.match.findUnique({
+      where: { id: matchId },
+      select: {
+        id: true,
+        gameId: true,
+        status: true,
+        state: true,
+        players: { select: { userId: true, leftAt: true } },
+      },
+    });
+  }
+
+  /**
+   * Refuses a send unless the match is in progress and [senderId] is still
+   * taking part; returns everyone who may receive the message.
+   */
+  private assertMayChat(match: MatchForChat, senderId: string): Set<string> {
+    if (match.status !== 'ACTIVE') {
+      throw new ConflictException(
+        'Chat is only available while the match is in progress',
+      );
+    }
+    const entitled = this.entitledPlayers(match);
+    if (!entitled.has(senderId)) {
+      throw new ForbiddenException('You are no longer playing in this match');
+    }
+    return entitled;
   }
 
   /**

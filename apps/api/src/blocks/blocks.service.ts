@@ -8,6 +8,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js';
 import type { CursorPage } from '../common/dto/pagination.dto.js';
 import { lockUserPair, orderPair, pairKeyOf } from './pair-lock.js';
+import {
+  SOCIAL_TRANSACTION_OPTIONS,
+  boundLockWaits,
+  rethrowAsBusyIfLockTimeout,
+} from '../common/social-lock-timeout.js';
 
 /** Anything with a `userBlock` delegate: the root client or a transaction client. */
 export type BlockReader = Pick<Prisma.TransactionClient, 'userBlock'>;
@@ -131,27 +136,33 @@ export class BlocksService {
       throw new NotFoundException('Player not found');
     }
 
-    const { row, cancelled } = await this.prisma.$transaction(async (tx) => {
-      await lockUserPair(tx, blockerId, blockedUserId);
-      const created = await tx.userBlock.upsert({
-        where: { blockerId_blockedId: { blockerId, blockedId: blockedUserId } },
-        create: { blockerId, blockedId: blockedUserId },
-        update: {},
-      });
-      await this.removeFriendshipAndRequestsBetween(
-        tx,
-        blockerId,
-        blockedUserId,
-      );
-      return {
-        row: created,
-        cancelled: await this.cancelPendingChallengesBetween(
+    const { row, cancelled } = await this.prisma
+      .$transaction(async (tx) => {
+        // A bounded wait (item 43): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
+        await lockUserPair(tx, blockerId, blockedUserId);
+        const created = await tx.userBlock.upsert({
+          where: {
+            blockerId_blockedId: { blockerId, blockedId: blockedUserId },
+          },
+          create: { blockerId, blockedId: blockedUserId },
+          update: {},
+        });
+        await this.removeFriendshipAndRequestsBetween(
           tx,
           blockerId,
           blockedUserId,
-        ),
-      };
-    });
+        );
+        return {
+          row: created,
+          cancelled: await this.cancelPendingChallengesBetween(
+            tx,
+            blockerId,
+            blockedUserId,
+          ),
+        };
+      }, SOCIAL_TRANSACTION_OPTIONS)
+      .catch(rethrowAsBusyIfLockTimeout);
 
     // Only after the transaction has committed - a client must never be told a
     // challenge was cancelled by a block that might still roll back.
@@ -176,12 +187,16 @@ export class BlocksService {
     if (blockerId === blockedUserId) {
       throw new BadRequestException('You cannot unblock yourself');
     }
-    await this.prisma.$transaction(async (tx) => {
-      await lockUserPair(tx, blockerId, blockedUserId);
-      await tx.userBlock.deleteMany({
-        where: { blockerId, blockedId: blockedUserId },
-      });
-    });
+    await this.prisma
+      .$transaction(async (tx) => {
+        // A bounded wait (item 43): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
+        await lockUserPair(tx, blockerId, blockedUserId);
+        await tx.userBlock.deleteMany({
+          where: { blockerId, blockedId: blockedUserId },
+        });
+      }, SOCIAL_TRANSACTION_OPTIONS)
+      .catch(rethrowAsBusyIfLockTimeout);
   }
 
   /** The caller's own blocks only - never who has blocked them. */

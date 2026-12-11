@@ -20,6 +20,11 @@ import { RealtimeEmitterService } from '../realtime/realtime-emitter.service.js'
 import type { CursorPage } from '../common/dto/pagination.dto.js';
 import { lockFriendSlots } from './friend-slot-lock.js';
 import {
+  SOCIAL_TRANSACTION_OPTIONS,
+  boundLockWaits,
+  rethrowAsBusyIfLockTimeout,
+} from '../common/social-lock-timeout.js';
+import {
   MAX_FRIENDS,
   MAX_OUTGOING_PENDING_REQUESTS,
 } from './friends.constants.js';
@@ -132,88 +137,94 @@ export class FriendsService {
       throw new NotFoundException('Player not found');
     }
 
-    const outcome = await this.prisma.$transaction(async (tx) => {
-      await lockUserPair(tx, requesterId, targetId);
-      await lockFriendSlots(tx, requesterId, targetId);
+    const outcome = await this.prisma
+      .$transaction(async (tx) => {
+        // A bounded wait (item 43): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
+        await lockUserPair(tx, requesterId, targetId);
+        await lockFriendSlots(tx, requesterId, targetId);
 
-      // The check above was a quick read outside the transaction; repeat it
-      // holding the target's row (Phase 14.7 - ADR-037), so a suspension
-      // that commits in between can never be followed by a new request or a
-      // crossed-request acceptance for the suspended player.
-      if (!(await this.isActiveForShare(tx, targetId))) {
-        throw new NotFoundException('Player not found');
-      }
+        // The check above was a quick read outside the transaction; repeat it
+        // holding the target's row (Phase 14.7 - ADR-037), so a suspension
+        // that commits in between can never be followed by a new request or a
+        // crossed-request acceptance for the suspended player.
+        if (!(await this.isActiveForShare(tx, targetId))) {
+          throw new NotFoundException('Player not found');
+        }
 
-      const relation = await this.blocksService.relationBetween(
-        requesterId,
-        targetId,
-        tx,
-      );
-      if (relation.blockedByViewer) {
-        throw new ConflictException('You have blocked this player');
-      }
-      if (relation.blockedViewer) {
-        throw new NotFoundException('Player not found');
-      }
+        const relation = await this.blocksService.relationBetween(
+          requesterId,
+          targetId,
+          tx,
+        );
+        if (relation.blockedByViewer) {
+          throw new ConflictException('You have blocked this player');
+        }
+        if (relation.blockedViewer) {
+          throw new NotFoundException('Player not found');
+        }
 
-      if (await this.areFriends(tx, requesterId, targetId)) {
-        throw new ConflictException('You are already friends with this player');
-      }
-
-      const open = await tx.friendRequest.findUnique({
-        where: { pendingPairKey: pairKeyOf(requesterId, targetId) },
-        include: REQUEST_INCLUDE,
-      });
-      if (open) {
-        if (open.requesterId === requesterId) {
+        if (await this.areFriends(tx, requesterId, targetId)) {
           throw new ConflictException(
-            'You already have a pending friend request to this player',
+            'You are already friends with this player',
           );
         }
-        // Crossed: they already asked us. Accept theirs - one friendship.
-        const accepted = await this.acceptInTx(tx, toView(open), requesterId);
+
+        const open = await tx.friendRequest.findUnique({
+          where: { pendingPairKey: pairKeyOf(requesterId, targetId) },
+          include: REQUEST_INCLUDE,
+        });
+        if (open) {
+          if (open.requesterId === requesterId) {
+            throw new ConflictException(
+              'You already have a pending friend request to this player',
+            );
+          }
+          // Crossed: they already asked us. Accept theirs - one friendship.
+          const accepted = await this.acceptInTx(tx, toView(open), requesterId);
+          const notifications = await this.inbox.writeInTx(tx, [
+            {
+              userId: accepted.requesterId,
+              kind: 'FRIEND_REQUEST_ACCEPTED',
+              dedupeKey: `friend-request:${accepted.id}:accepted`,
+              actorUserId: accepted.addresseeId,
+            },
+          ]);
+          return { crossed: true as const, request: accepted, notifications };
+        }
+
+        const outgoing = await tx.friendRequest.count({
+          where: { requesterId, status: 'PENDING' },
+        });
+        if (outgoing >= MAX_OUTGOING_PENDING_REQUESTS) {
+          throw new ConflictException(
+            `You have too many pending friend requests (limit ${MAX_OUTGOING_PENDING_REQUESTS})`,
+          );
+        }
+
+        const created = await tx.friendRequest.create({
+          data: {
+            requesterId,
+            addresseeId: targetId,
+            pendingPairKey: pairKeyOf(requesterId, targetId),
+          },
+          include: REQUEST_INCLUDE,
+        });
         const notifications = await this.inbox.writeInTx(tx, [
           {
-            userId: accepted.requesterId,
-            kind: 'FRIEND_REQUEST_ACCEPTED',
-            dedupeKey: `friend-request:${accepted.id}:accepted`,
-            actorUserId: accepted.addresseeId,
+            userId: targetId,
+            kind: 'FRIEND_REQUEST_RECEIVED',
+            dedupeKey: `friend-request:${created.id}:received`,
+            actorUserId: requesterId,
           },
         ]);
-        return { crossed: true as const, request: accepted, notifications };
-      }
-
-      const outgoing = await tx.friendRequest.count({
-        where: { requesterId, status: 'PENDING' },
-      });
-      if (outgoing >= MAX_OUTGOING_PENDING_REQUESTS) {
-        throw new ConflictException(
-          `You have too many pending friend requests (limit ${MAX_OUTGOING_PENDING_REQUESTS})`,
-        );
-      }
-
-      const created = await tx.friendRequest.create({
-        data: {
-          requesterId,
-          addresseeId: targetId,
-          pendingPairKey: pairKeyOf(requesterId, targetId),
-        },
-        include: REQUEST_INCLUDE,
-      });
-      const notifications = await this.inbox.writeInTx(tx, [
-        {
-          userId: targetId,
-          kind: 'FRIEND_REQUEST_RECEIVED',
-          dedupeKey: `friend-request:${created.id}:received`,
-          actorUserId: requesterId,
-        },
-      ]);
-      return {
-        crossed: false as const,
-        request: toView(created),
-        notifications,
-      };
-    });
+        return {
+          crossed: false as const,
+          request: toView(created),
+          notifications,
+        };
+      }, SOCIAL_TRANSACTION_OPTIONS)
+      .catch(rethrowAsBusyIfLockTimeout);
 
     // Only after the transaction has committed.
     if (outcome.crossed) {
@@ -246,52 +257,56 @@ export class FriendsService {
       throw new ForbiddenException('Only the recipient can accept');
     }
 
-    const outcome = await this.prisma.$transaction(async (tx) => {
-      await lockUserPair(tx, request.requesterId, request.addresseeId);
-      await lockFriendSlots(tx, request.requesterId, request.addresseeId);
+    const outcome = await this.prisma
+      .$transaction(async (tx) => {
+        // A bounded wait (item 43): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
+        await lockUserPair(tx, request.requesterId, request.addresseeId);
+        await lockFriendSlots(tx, request.requesterId, request.addresseeId);
 
-      // A suspended or disabled requester's request is hidden from the inbox
-      // (`listRequests`), so it must not be acceptable by id either (Phase
-      // 14.7 - ADR-037): the same 404 as a request that does not exist. The
-      // throw rolls back, so the request stays PENDING and reappears - and
-      // can be accepted - if the requester is reinstated. The requester's
-      // row is held (FOR SHARE) until commit, so a suspension cannot slip in
-      // between this check and the friendship.
-      if (!(await this.isActiveForShare(tx, request.requesterId))) {
-        throw new NotFoundException('Friend request not found');
-      }
+        // A suspended or disabled requester's request is hidden from the inbox
+        // (`listRequests`), so it must not be acceptable by id either (Phase
+        // 14.7 - ADR-037): the same 404 as a request that does not exist. The
+        // throw rolls back, so the request stays PENDING and reappears - and
+        // can be accepted - if the requester is reinstated. The requester's
+        // row is held (FOR SHARE) until commit, so a suspension cannot slip in
+        // between this check and the friendship.
+        if (!(await this.isActiveForShare(tx, request.requesterId))) {
+          throw new NotFoundException('Friend request not found');
+        }
 
-      const relation = await this.blocksService.relationBetween(
-        request.requesterId,
-        request.addresseeId,
-        tx,
-      );
-      if (relation.blockedByViewer || relation.blockedViewer) {
-        // Only reachable if the request was created concurrently with a block
-        // (a block cancels every request that already existed). Cancel it
-        // rather than leave it acceptable, and commit that - throwing would
-        // roll the cancellation back.
-        await tx.friendRequest.updateMany({
-          where: { id: requestId, status: 'PENDING' },
-          data: {
-            status: 'CANCELLED',
-            pendingPairKey: null,
-            respondedAt: new Date(),
+        const relation = await this.blocksService.relationBetween(
+          request.requesterId,
+          request.addresseeId,
+          tx,
+        );
+        if (relation.blockedByViewer || relation.blockedViewer) {
+          // Only reachable if the request was created concurrently with a block
+          // (a block cancels every request that already existed). Cancel it
+          // rather than leave it acceptable, and commit that - throwing would
+          // roll the cancellation back.
+          await tx.friendRequest.updateMany({
+            where: { id: requestId, status: 'PENDING' },
+            data: {
+              status: 'CANCELLED',
+              pendingPairKey: null,
+              respondedAt: new Date(),
+            },
+          });
+          return { blocked: true as const };
+        }
+        const accepted = await this.acceptInTx(tx, request, userId);
+        const notifications = await this.inbox.writeInTx(tx, [
+          {
+            userId: request.requesterId,
+            kind: 'FRIEND_REQUEST_ACCEPTED',
+            dedupeKey: `friend-request:${requestId}:accepted`,
+            actorUserId: userId,
           },
-        });
-        return { blocked: true as const };
-      }
-      const accepted = await this.acceptInTx(tx, request, userId);
-      const notifications = await this.inbox.writeInTx(tx, [
-        {
-          userId: request.requesterId,
-          kind: 'FRIEND_REQUEST_ACCEPTED',
-          dedupeKey: `friend-request:${requestId}:accepted`,
-          actorUserId: userId,
-        },
-      ]);
-      return { blocked: false as const, request: accepted, notifications };
-    });
+        ]);
+        return { blocked: false as const, request: accepted, notifications };
+      }, SOCIAL_TRANSACTION_OPTIONS)
+      .catch(rethrowAsBusyIfLockTimeout);
 
     if (outcome.blocked) {
       // Same answer as any request that is gone: accepting never reveals a block.
@@ -339,12 +354,16 @@ export class FriendsService {
       throw new BadRequestException('You cannot remove yourself');
     }
     const { low, high } = orderPair(userId, friendId);
-    const removed = await this.prisma.$transaction(async (tx) => {
-      await lockUserPair(tx, userId, friendId);
-      return tx.friendship.deleteMany({
-        where: { userLowId: low, userHighId: high },
-      });
-    });
+    const removed = await this.prisma
+      .$transaction(async (tx) => {
+        // A bounded wait (item 43): a lock held too long ends in a 429.
+        await boundLockWaits(tx);
+        await lockUserPair(tx, userId, friendId);
+        return tx.friendship.deleteMany({
+          where: { userLowId: low, userHighId: high },
+        });
+      }, SOCIAL_TRANSACTION_OPTIONS)
+      .catch(rethrowAsBusyIfLockTimeout);
     if (removed.count === 0) {
       throw new NotFoundException('Friend not found');
     }
