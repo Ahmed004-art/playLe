@@ -66,10 +66,10 @@ Clients
 
 ## Why a Common Rules Interface
 
-Every game (Tic-Tac-Toe, Checkers and Dice today; Penalty, Ice Hockey, a
-G-Switch-style game, Ludo, Find the Marble, and future games later)
-implements the same contract — the real, implemented
-`GameModule<TState, TMove>` interface
+Every game (the seven implemented today: Tic-Tac-Toe, Checkers, Dice,
+Penalty Shootout, Ice Hockey, Find the Marble and Ludo; a G-Switch-style
+game and future games later) implements the same contract — the real,
+implemented `GameModule<TState, TMove>` interface
 (`apps/api/src/games/contracts/game-module.interface.ts`):
 
 ```ts

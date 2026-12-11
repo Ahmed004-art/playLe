@@ -761,8 +761,10 @@ request under a new idempotency key.
   (429 is documented as "Nothing happened" but is not relied on), are
   unconfirmed. The response and status shapes are from documentation, never
   from a real payout.
-- No automatic status polling: an admin's `fail` is the only caller of
-  `checkPayoutStatus`.
+- A payout with no stored reference cannot be polled. The recovery sweep
+  (item 32) polls in-progress payouts that have a stored reference
+  (`refreshPayoutFromProvider` -> `checkPayoutStatus`), but one without a
+  reference is never polled and stays held (see the first bullet).
 **Before deploying to any database that has run Monime payouts**: attempts
 written by the old code as `FAILED` after an HTTP error look like proven
 failures. Review `PAYOUT_SUBMIT` rows with status `FAILED` whose
