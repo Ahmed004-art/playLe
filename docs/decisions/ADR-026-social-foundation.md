@@ -1,10 +1,17 @@
 # ADR-026: Social Foundation (blocking, pair lock, social throttling)
 
 ## Status
-Accepted - Phase 12. Implemented so far: **blocking** (PR 1), **profiles,
-summaries, statistics and block-aware lookup** (PR 2), and **friends, friend
-requests, friend presence and realtime events** (PR 3). The Flutter screens
-(PRs 4 and 5) are not started.
+Accepted - Phase 12, complete. All five Phase 12 PRs are merged:
+- **PR 1 - blocking:** PR #15, merge commit `462bc6b`.
+- **PR 2 - profiles, summaries, statistics and block-aware lookup:** PR #16,
+  `7098c2b`.
+- **PR 3 - friends, friend requests, friend presence and realtime events:**
+  PR #17, `56d69c8`.
+- **PR 4 - Flutter player profile and match history:** PR #18, `3a3a1ff`.
+- **PR 5 - Flutter Friends screen:** PR #19, `644e79f`.
+
+Phase 14.7 later added the viewer's relationship to profile and lookup
+([ADR-037](ADR-037-relationship-on-profile.md)).
 
 ## Context
 Phase 12 adds the social half of "social + gaming": public profiles, friend

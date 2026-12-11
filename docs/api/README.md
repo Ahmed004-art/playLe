@@ -371,9 +371,11 @@ genuinely game-agnostic (Phase 7), real rolling-window stake/deposit/
 loss-limit enforcement (Phase 8), and match lifecycle integrity —
 server-authoritative turn timers, resign/draw-offer commands, advisory-
 lock duplicate-match prevention, and richer terminal-outcome semantics
-(Phase 9, above) — exist. A *live* Monime integration (webhook
-signature verification is unresolved and fails closed), additional
-games beyond Tic-Tac-Toe and Checkers, and social features are not
-implemented yet — see `CLAUDE.md` and
+(Phase 9, above) — exist. Later phases added more games (Dice,
+Penalty Shootout, Ice Hockey, Find the Marble and Ludo, all seeded
+disabled), the social features (Phase 12 and Phase 14.7) and the rest of
+Phase 14. A *live* Monime integration is not in place: webhook signature
+verification is implemented but not yet confirmed against a real Monime
+delivery, and it fails closed without a secret. See `CLAUDE.md` and
 `docs/development/OUTSTANDING_WORK.md` for the full "do not build yet"
 list and every other known-open item.

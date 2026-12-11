@@ -122,12 +122,14 @@ receives the remaining 90%.
   withdrawals require admin approval initially.
 - **Platforms**: Android first; iOS-ready architecture from day one.
 - **Match sizes**: 2, 3, and 4 players initially; architected for more.
-- **Games**: Tic-Tac-Toe is implemented as the reference game (Phase 4),
-  Checkers followed in Phase 7, and Dice in Phase 10 (seeded disabled).
-  Penalty, Ice Hockey, a G-Switch-style game, Ludo, Find the Marble, and
-  support for organizing competitions around external games remain
-  planned for later phases, built on the same generic game-module
-  contract (see
+- **Games**: Tic-Tac-Toe is the reference game (Phase 4) and Checkers
+  followed in Phase 7; both are enabled. Dice (Phase 10), Penalty Shootout,
+  Ice Hockey, Find the Marble and Ludo (2-4 players) are implemented but
+  **seeded disabled**: enabling any of them, and any real-money use, is the
+  owner's decision (OUTSTANDING_WORK items 20 and 34-37; ADR-025, ADR-027 to
+  ADR-030). A G-Switch-style game and support for organizing competitions
+  around external games are not built, and are not scheduled. Every game uses
+  the same generic game-module contract (see
   [ADR-015](docs/decisions/ADR-015-game-module-architecture.md)).
 
 ## Architecture
